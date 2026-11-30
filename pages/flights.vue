@@ -506,6 +506,12 @@ function handleWindowScroll() {
 }
 // console.log(flightStore.finalBookingPrice, 'flightStore.finalBookingPrice')
 const toast=useToast()
+
+// حالت تست: فقط در محیط توسعه Nuxt فعال است.
+const DEBUG_STOP_BEFORE_PAYMENT = false
+const debugPaymentEnabled = import.meta.dev && DEBUG_STOP_BEFORE_PAYMENT
+const debugReservationAttempts = new Set()
+
 const selectedDate = ref('')
 const activeTab = ref('ارزان‌ترین')
 const searchStarted = ref(false)
@@ -1682,108 +1688,153 @@ function getFlightPassengerTaxes(flight, passengerType) {
 
   return []
 }
+function getPassengerUnitPrice(flight, passengerType) {
+  if (!flight) return 0
 
+  const pricingItem =
+    flightStore.selectedFlightsFinalPricing.find(
+      item =>
+        String(item?.flightId) === String(flight?.id)
+    )
+
+  const passengerPrice =
+    pricingItem?.passengerPrices?.find(
+      item => item.type === passengerType
+    )
+
+  const unitPrice = passengerPrice?.unitPrice
+
+  if (
+    unitPrice === undefined ||
+    unitPrice === null ||
+    String(unitPrice).trim() === '' ||
+    !Number.isFinite(Number(unitPrice)) ||
+    Number(unitPrice) < 0
+  ) {
+    throw new Error(
+      `قیمت مسافر ${passengerType} مشخص نیست`
+    )
+  }
+
+  return Number(unitPrice)
+}
 // نگاشت داده‌های مسافران فرم ورودی به ساختار جدول مسافران API
 function mapPassengersToPayload(
   passengers,
-  selectedFlights=[]
-){
-  const mainFlight=
-    selectedFlights[0]||null
+  selectedFlights = []
+) {
+  const departureFlight = selectedFlights[0] || null
+  const returnFlight = selectedFlights[1] || null
 
-  return passengers.map(p=>{
-    const passengerType=
-      String(
-        p?.type||'ADL'
-      ).toUpperCase()
+  if (!departureFlight) {
+    throw new Error('پرواز رفت مشخص نیست')
+  }
 
-    const nationalCode=
-      normalizeDigits(
-        p?.nationalCode
-      ).trim()
+  const isCombinedRoundTrip =
+    departureFlight.provider === 'PARTO' &&
+    departureFlight.isRoundTrip === true &&
+    !returnFlight
 
-    /*
-     * پاسپورت می‌تواند حروف داشته باشد،
-     * پس normalizeDigits نزن.
-     */
-    const passportNumber=
-      String(
-        p?.passportNumber||''
-      )
-        .trim()
-        .toUpperCase()
+  return passengers.map(p => {
 
-    const nationalityCode=
-  String(
-    p?.nationality==='IR'
-      ?'IR'
-      :p?.countryCode||p?.nationality||''
-  )
-    .trim()
-    .toUpperCase()
+    const passengerType = String(
+      p?.type || 'ADL'
+    ).trim().toUpperCase()
 
-const isIranianPassenger=
-  nationalityCode==='IR'
-
-    return{
-  id:0,
-  contractId:0,
-
-  fName:
-    String(
-      p?.firstName||''
-    ).trim(),
-
-  lName:
-    String(
-      p?.lastName||''
-    ).trim(),
-
-  age:
-    passengerType,
-
-  gender:
-    p?.gender==='male'||
-    p?.gender===true,
-
-  birthDate:
-    toIsoBirthDate(
-      p?.birthDate
-    ),
-
-  codeMelli:
-    nationalCode,
-
-  passportNo:
-    passportNumber||
-    (
-      isIranianPassenger
-        ?nationalCode
-        :''
-    ),
-passportIssueDate:
-  p?.passportIssueDate
-    ?toIsoBirthDate(
-        p.passportIssueDate
-      )
-    :null,
-  passportExpDate:
-    p?.passportExpDate
-      ?toIsoBirthDate(
-          p.passportExpDate
-        )
-      :null,
-
- nationality:nationalityCode,
-
-  description:'',
-
-  contractPassengerTaxes:
-    getFlightPassengerTaxes(
-      mainFlight,
+    const departurePrice = getPassengerUnitPrice(
+      departureFlight,
       passengerType
     )
-}
+
+    const returnPrice = getPassengerUnitPrice(
+      returnFlight,
+      passengerType
+    )
+
+    const totalPassengerPrice =
+      departurePrice + returnPrice
+
+    const nationalCode = normalizeDigits(
+      p?.nationalCode
+    ).trim()
+
+    const passportNumber = String(
+      p?.passportNumber || ''
+    ).trim().toUpperCase()
+
+    const nationalityCode = String(
+      p?.nationality === 'IR'
+        ? 'IR'
+        : p?.countryCode || p?.nationality || ''
+    ).trim().toUpperCase()
+
+    const isIranianPassenger =
+      nationalityCode === 'IR'
+
+    return {
+      id: 0,
+      contractId: 0,
+
+      fName: String(
+        p?.firstName || ''
+      ).trim(),
+
+      lName: String(
+        p?.lastName || ''
+      ).trim(),
+
+      age: passengerType,
+
+      gender:
+        p?.gender === 'male' ||
+        p?.gender === true,
+
+      birthDate: toIsoBirthDate(
+        p?.birthDate
+      ),
+
+      codeMelli: nationalCode,
+
+      passportNo:
+        passportNumber ||
+        (isIranianPassenger
+          ? nationalCode
+          : ''),
+
+      passportIssueDate:
+        p?.passportIssueDate
+          ? toIsoBirthDate(p.passportIssueDate)
+          : null,
+
+      passportExpDate:
+        p?.passportExpDate
+          ? toIsoBirthDate(p.passportExpDate)
+          : null,
+
+      nationality: nationalityCode,
+
+      // اطلاعات مالی مسافر
+      price: totalPassengerPrice,
+      paymentable: totalPassengerPrice,
+
+      goTicketPrice:
+        isCombinedRoundTrip
+          ? null
+          : departurePrice,
+
+      retTicketPrice:
+        isCombinedRoundTrip
+          ? null
+          : returnPrice,
+
+      description: '',
+
+      contractPassengerTaxes:
+        getFlightPassengerTaxes(
+          departureFlight,
+          passengerType
+        )
+    }
   })
 }
 
@@ -2120,6 +2171,69 @@ function expandFlightsForContract(
         :[flight]
     )
 }
+// اطلاعات شهر از استور؛ بدون حدس نام شهر از روی کد فرودگاه
+function getContractAirportInfo(airportCode) {
+  const code = String(airportCode || '').trim().toUpperCase()
+  const local = [
+    ...(flightStore.popularCities || []),
+    ...(flightStore.iranAirports || [])
+  ].find(item => String(item?.iataCode || '').trim().toUpperCase() === code)
+    || [...(flightStore.popularCities || []), ...(flightStore.iranAirports || [])]
+      .find(item => String(item?.cityCode || '').trim().toUpperCase() === code)
+  const cached = code ? flightStore.getAirportByCode(code) : null
+  return {
+    cityFarsi: String(cached?.cityNicName || local?.cityNicName || '').trim(),
+    cityEnglish: String(cached?.cityName || local?.cityName || '').trim()
+  }
+}
+
+function getContractFlightCities(flight) {
+  const origin = getContractAirportInfo(flight?.origin || flight?.from || flight?.originCode)
+  const destination = getContractAirportInfo(flight?.destination || flight?.to || flight?.destinationCode)
+  return {
+    orgAirportCityFarsi: origin.cityFarsi,
+    orgAirportCity: origin.cityEnglish,
+    dstAirportCityFarsi: destination.cityFarsi,
+    dstAirportCity: destination.cityEnglish
+  }
+}
+
+async function loadSelectedContractAirports(selectedFlights) {
+  const codes = [...new Set(expandFlightsForContract(selectedFlights)
+    .flatMap(f => [f?.origin || f?.from || f?.originCode,
+      f?.destination || f?.to || f?.destinationCode])
+    .map(code => String(code || '').trim().toUpperCase())
+    .filter(Boolean))]
+  await Promise.all(codes.map(async code => {
+    const info = getContractAirportInfo(code)
+    if (info.cityFarsi && info.cityEnglish) return
+    try {
+      await flightStore.loadAirportByCode(code)
+    } catch (error) {
+      console.warn('Airport basic info unavailable:', code, error)
+    }
+  }))
+}
+
+function getContractPassengerCounts(passengers) {
+  const list = Array.isArray(passengers) ? passengers : []
+  const count = type => list.filter(p => String(p?.type || 'ADL').trim().toUpperCase() === type).length
+  return {
+    passengersNo: list.length,
+    adultNo: count('ADL'),
+    childNoBedNo: count('CHD'),
+    infantNo: count('INF')
+  }
+}
+
+function getContractRouteCities(flight) {
+  const cities = getContractFlightCities(flight)
+  return {
+    sourceCity: cities.orgAirportCityFarsi || cities.orgAirportCity || flight?.origin || '',
+    destCity: cities.dstAirportCityFarsi || cities.dstAirportCity || flight?.destination || ''
+  }
+}
+
 // نگاشت داده‌های پروازهای انتخابی استور به ساختار جدول پروازهای API
 function mapFlightsToPayload(
   selectedFlights
@@ -2145,6 +2259,7 @@ function mapFlightsToPayload(
 
       return{
         contractId:0,
+        ...getContractFlightCities(f),
 
         origin:
           String(
@@ -2301,6 +2416,8 @@ toast.error(
             flightStore.selectedReturnFlight
           ].filter(Boolean)
 
+    await loadSelectedContractAirports(selectedFlights)
+
     const contractFlights=
       mapFlightsToPayload(
         selectedFlights
@@ -2359,7 +2476,20 @@ toast.error(
 
       return
     }
+const passengersTotal = contractPassengers.reduce(
+  (sum, passenger) =>
+    sum + Number(passenger.price),
+  0
+)
 
+const contractTotal =
+  Number(totalPrice) + Number(totalPrice2)
+
+if (passengersTotal !== contractTotal) {
+  throw new Error(
+    'مجموع قیمت مسافران با مبلغ کل قرارداد مطابقت ندارد'
+  )
+}
     const payload={
       id:0,
 
@@ -2378,6 +2508,8 @@ toast.error(
       confirmStatus:'temp',
       contractType:0,
       contractingPartyType:0,
+      ...getContractPassengerCounts(passengers),
+      ...getContractRouteCities(departureFlight),
       cruise:false,
       hotel:false,
       insurance:false,
@@ -4145,6 +4277,22 @@ const contactInfo = {
     // بررسی اعتبار و تعیین روش پرداخت قبل از رزرو
     await createPaymentData(contactInfo.mobile)
 
+    // پیش از رزرو واقعی، از وجود شناسه معتبر برای تمام پروازها مطمئن شو.
+    resolveSavedContractFlightIds(currentContractData.value, selectedFlights)
+
+    // جلوگیری از رزرو مجدد همین قرارداد در حالت تست
+    if (debugPaymentEnabled) {
+      const saved = currentContractData.value?.addResponse
+      const debugContractId = Number(saved?.data?.id || saved?.id || 0)
+      if (!Number.isSafeInteger(debugContractId) || debugContractId <= 0) {
+        throw new Error('شناسه قرارداد برای تست معتبر نیست')
+      }
+      if (debugReservationAttempts.has(debugContractId)) {
+        throw new Error('رزرو این قرارداد قبلاً در حالت تست آغاز شده است؛ قبل از تلاش مجدد وضعیت رزرو را بررسی کنید.')
+      }
+      debugReservationAttempts.add(debugContractId)
+    }
+
     /*
      * ۱. رزرو پرواز
      */
@@ -4205,6 +4353,17 @@ const contactInfo = {
     /*
      * ۷. ادامه مراحل براساس نوع پرداخت
      */
+    if (debugPaymentEnabled) {
+      console.log('[DEBUG] Payment stopped before gateway/verify', {
+        contractId,
+        paymentType: paymentSession.type,
+        totalPrice: paymentSession.totalPrice,
+        payableAmount: paymentSession.payableAmount
+      })
+      toast.success('حالت تست: انتقال به درگاه و verify متوقف شد')
+      return
+    }
+
     await continuePaymentAfterUpdate(
       paymentSession
     )
@@ -4229,6 +4388,46 @@ const contactInfo = {
 }
 }
 
+// تطبیق رکوردهای ثبت‌شده با پروازهای انتخابی، مستقل از ترتیب پاسخ API.
+function resolveSavedContractFlightIds(currentContractData, selectedFlights) {
+  const response = currentContractData?.addResponse
+  const savedContract = response?.data || response
+  const contractId = Number(savedContract?.id)
+  const savedFlights = savedContract?.contractFlights
+  const selectedRows = mapFlightsToPayload(selectedFlights)
+
+  if (!Number.isSafeInteger(contractId) || contractId <= 0 ||
+      !Array.isArray(savedFlights) || !selectedRows.length ||
+      savedFlights.length !== selectedRows.length) {
+    throw new Error('اطلاعات پروازهای ثبت‌شده در Contract/add معتبر نیست')
+  }
+
+  const normalize = value => String(value ?? '').trim().toUpperCase()
+  const date = value => normalize(value).split(/[T ]/)[0].replace(/\//g, '-')
+  const time = value => normalize(value).slice(0, 5)
+  const key = row => JSON.stringify([
+    normalize(row.origin), normalize(row.destination),
+    normalize(row.flightNumber), date(row.depDate), time(row.depTime),
+    normalize(row.airlineId), normalize(row.flightSupplier)
+  ])
+  const usedIds = new Set()
+
+  return selectedRows.map(row => {
+    const matches = savedFlights.filter(saved => key(saved) === key(row))
+    if (matches.length !== 1) {
+      throw new Error(`رکورد پرواز ${row.flightNumber} در Contract/add به صورت یکتا یافت نشد`)
+    }
+    const saved = matches[0]
+    const id = Number(saved.id)
+    if (!Number.isSafeInteger(id) || id <= 0 || usedIds.has(id) ||
+        Number(saved.contractId) !== contractId) {
+      throw new Error('شناسه رکورد پرواز ثبت‌شده معتبر نیست')
+    }
+    usedIds.add(id)
+    return id
+  })
+}
+
 function buildUpdateContractPayload({
   currentContractData,
   selectedFlights,
@@ -4250,9 +4449,14 @@ const contractSourceFlights=
     selectedFlights
   )
 
+// شناسه‌ها از پاسخ Add و با تطبیق مشخصات پرواز استخراج می‌شوند.
+const savedFlightIds = resolveSavedContractFlightIds(
+  currentContractData, selectedFlights
+)
+
 const contractFlights=
   contractSourceFlights.map(
-    flight=>{
+    (flight, index)=>{
 
       const sourceFlightId=
         flight?.__sourceFlightId||
@@ -4271,7 +4475,9 @@ const contractFlights=
           )
 
     return {
+      id: savedFlightIds[index],
       contractId,
+      ...getContractFlightCities(flight),
       origin: flight?.origin || flight?.from || flight?.originCode || '',
       destination: flight?.destination || flight?.to || flight?.destinationCode || '',
       flightClass: getContractFlightClass(flight),
@@ -4305,6 +4511,23 @@ const contractFlights=
       reserveResponse: reserve?.reserveResponse || null
     }
   })
+
+// ترتیب این آرایه از انتخاب کاربر می‌آید، نه از پاسخ بک‌اند.
+// برای پارتو UniqueId الزاماً PNR ایرلاین نیست؛ پس فعلاً آن را
+// در فیلد PNR مسافر ذخیره نمی‌کنیم.
+const getPassengerReservationPnr = flight => {
+  if (String(flight?.flightSupplier || '').trim().toUpperCase() !== 'NIRA') {
+    return null
+  }
+  const pnr = String(flight?.pnr || '').trim()
+  if (!pnr) {
+    throw new Error('کد رزرو پرواز نیرا برای ثبت در اطلاعات مسافر موجود نیست')
+  }
+  return pnr
+}
+
+const goTicketPNR = getPassengerReservationPnr(contractFlights[0])
+const retTicketPNR = getPassengerReservationPnr(contractFlights[1])
 
 const savedContract=
   currentContractData?.addResponse?.data||
@@ -4342,13 +4565,16 @@ const contractPassengers=
           savedPassenger.id
         ),
 
-        contractId
+        contractId,
+        goTicketPNR,
+        retTicketPNR
       }
     }
   )
 
   return {
     ...addPayload,
+    ...getContractPassengerCounts(passengers),
     companyId: normalizeCompanyId(addPayload?.companyId),
 
   id: contractId,
