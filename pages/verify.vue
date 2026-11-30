@@ -167,9 +167,7 @@
   <p>{{ hotelSettlementWarning }}</p>
   <p>لطفاً رزرو یا پرداخت را تکرار نکنید و برای پیگیری تسویه با پشتیبانی آهوان تماس بگیرید.</p>
 </div>
-<div v-if="creditSettlementWarning" role="alert" class="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-right text-sm leading-7 text-amber-900">
-  {{ creditSettlementWarning }} لطفاً خرید را تکرار نکنید و با پشتیبانی تماس بگیرید.
-</div>
+
 <!-- اطلاعات تراکنش بانکی -->
 <div
   v-if="successfulBankDetails"
@@ -333,6 +331,10 @@
         >
           وضعیت عملیات مشخص نیست.
         </div>
+        <div v-if="creditSettlementWarning" role="alert" class="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-right text-sm leading-7 text-amber-900">
+          <p>{{ creditSettlementWarning }}</p>
+          <p>لطفاً خرید را تکرار نکنید و با پشتیبانی تماس بگیرید.</p>
+        </div>
       </div>
     </main>
   </div>
@@ -480,7 +482,15 @@ const updateCreditAfterIssue = async (contract: any, amount: number) => {
     headers: { 'Idempotency-Key': `credit-${contractId}` },
     body: { phoneNumber, contractId, amount }
   })
-  if (response !== true && response?.success !== true) throw new Error('کسر اعتبار حساب تأیید نشد. لطفاً خرید را تکرار نکنید و با پشتیبانی تماس بگیرید.')
+  const validCreditResponse = response != null &&
+    typeof response === 'object' &&
+    typeof response.credit === 'number' &&
+    Number.isFinite(response.credit) &&
+    typeof response.noLimit === 'boolean'
+  if (response?.success === false || response?.error ||
+      (response !== true && response?.success !== true && !validCreditResponse)) {
+    throw new Error('کسر اعتبار حساب تأیید نشد.')
+  }
 }
 
 // محاسبه بررسی اینکه آیا پرداخت از نوع درگاه بانکی است یا خیر
@@ -1141,6 +1151,76 @@ const applyPaymentToFlightJson=(
     writeFlightDocument(flight,document)
   }
 }
+// استخراج اطلاعات صدور نیرا بدون وابستگی به ترتیب مسافر یا پرواز.
+const normalizeNiraName = (value: unknown): string =>
+  String(value ?? '').normalize('NFKD').toUpperCase().replace(/[^A-Z]/g, '')
+
+const niraPnr = (value: unknown): string => String(value ?? '').trim().toUpperCase()
+
+const getNiraPassengerDirection = (contract: any, flight: any, passenger: any): 'go' | 'ret' | null => {
+  const pnr = niraPnr(flight?.pnr)
+  if (!pnr) return null
+  const go = niraPnr(passenger?.goTicketPNR)
+  const ret = niraPnr(passenger?.retTicketPNR)
+  if (go === pnr && ret !== pnr) return 'go'
+  if (ret === pnr && go !== pnr) return 'ret'
+  if (go || ret) return null
+  // سازگاری با قرارداد قدیمی یک‌طرفه که هنوز PNR مسافر ندارد.
+  if (contract?.contractFlights?.length === 1) return 'go'
+  return null
+}
+
+const mapNiraFlightDocument = (contract: any, flight: any, document: FlightProcessDocument) => {
+  if (niraPnr(flight?.flightSupplier) !== 'NIRA' ||
+      niraPnr(document.issue?.provider) !== 'NIRA' || document.issue?.status !== 'success') return
+  const pnr = niraPnr(document.issue.pnr)
+  if (!pnr || (niraPnr(flight.pnr) && niraPnr(flight.pnr) !== pnr)) return
+  if (!niraPnr(flight.pnr)) return
+  const passengers: any[] = Array.isArray(contract?.contractPassengers) ? contract.contractPassengers : []
+  const matches = new Map<any, Set<string>>()
+  const owners = new Map<string, Set<any>>()
+  for (const value of document.issue.ticketNumbers || []) {
+    const text = String(value).toUpperCase().replace(/\\[rn]/g, ' ')
+    const re = /([A-Z][A-Z .'-]*)\/([A-Z][A-Z .'-]*)\s*=\s*(\d{13})(?!\d)/g
+    for (const match of text.matchAll(re)) {
+      const last = normalizeNiraName(match[1])
+      const first = normalizeNiraName(match[2])
+      const candidates = passengers.filter(p => {
+        const name = normalizeNiraName(p.fName)
+        return name && last === normalizeNiraName(p.lName) &&
+          ['', 'MR', 'MRS', 'MS', 'MISS', 'MSTR'].some(title => first === name + title)
+      })
+      if (candidates.length !== 1) continue
+      const passenger = candidates[0]
+      const number = match[3]!
+      if (!matches.has(passenger)) matches.set(passenger, new Set())
+      matches.get(passenger)!.add(number)
+      if (!owners.has(number)) owners.set(number, new Set())
+      owners.get(number)!.add(passenger)
+    }
+  }
+  for (const [passenger, numbers] of matches) {
+    if (numbers.size !== 1) continue
+    const number = [...numbers][0]!
+    if (owners.get(number)?.size !== 1) continue
+    const direction = getNiraPassengerDirection(contract, flight, passenger)
+    if (!direction) continue
+    const numberKey = `${direction}TicketNumber`
+    if (passenger[numberKey] && String(passenger[numberKey]) !== number) continue
+    passenger[numberKey] = number
+  }
+}
+
+const applyFlightJsonContractFields = (contract: any, session: PaymentSession) => {
+  if (contract?.hotel === true || session.bookingType === 'hotel') return
+  const flights: any[] = Array.isArray(contract?.contractFlights) ? contract.contractFlights : []
+  for (const flight of flights) {
+    if (!flight?.flightJson) continue
+    const document = readFlightDocument(flight, session)
+    mapNiraFlightDocument(contract, flight, document)
+  }
+}
+
 type PartoState='SUCCESS'|'WAITING'|'FAILED'
 
 const delay=(ms:number)=>
@@ -1570,15 +1650,9 @@ const issueContractBySupplier = async (contract: any) => {
      * هر پرواز نیرا جداگانه Issue می‌شود.
      */
     for (const flight of niraFlights) {
-      const airlineCode = String(
-        flight?.airlineIataCode ||
-        flightStore.getAirlineCode(
-          Number(flight?.airlineId || 0)
-        ) ||
-        ''
-      )
-        .trim()
-        .toUpperCase()
+      const airlineCode = [flight?.airlineIataCode, flightStore.getAirlineCode(Number(flight?.airlineId || 0))]
+        .map(value => String(value || '').trim().toUpperCase())
+        .find(value => /^[A-Z0-9]{2}$/.test(value)) || '' 
 
       const pnr = String(
         flight?.pnr || ''
@@ -2608,6 +2682,9 @@ const updateContract = async (
   contract.reduceFlightLoad = null
   contract.reduceHotelLoad = null
 
+  const session = paymentInfo.value
+  if (session) applyFlightJsonContractFields(contract, session)
+
   const isHotel =
     contract?.hotel === true ||
     paymentInfo.value?.bookingType === 'hotel'
@@ -2901,6 +2978,33 @@ const calculatePaymentSettlement=(
       }
     }
   )
+
+  // GET ممکن است مبلغ رفت و برگشت را تجمیع کند؛ فقط در نیرا
+  // و در صدور بخشی از مسیرها، مبلغ را از PNR و قیمت مسافر می‌خوانیم.
+  if (flights.every((f:any) => niraPnr(f.flightSupplier) === 'NIRA') && flights.length > 1) {
+    const succeeded = flights.filter((f:any) => issueResults.some((r:any) =>
+      String(r.flightId) === String(f.id) && r.success === true))
+    if (succeeded.length === flights.length) successfulAmount = contractTotal
+    else if (succeeded.length === 0) successfulAmount = 0
+    else {
+      const passengers: any[] = Array.isArray(contract.contractPassengers) ? contract.contractPassengers : []
+      let sum = 0
+      let confirmed = 0
+      let valid = passengers.length > 0
+      for (const flight of flights) {
+        for (const passenger of passengers) {
+          const direction = getNiraPassengerDirection(contract, flight, passenger)
+          const raw = direction ? passenger[`${direction}TicketPrice`] : null
+          const amount = Number(raw)
+          if (raw == null || raw === '' || !Number.isSafeInteger(amount) || amount < 0) { valid = false; continue }
+          sum += amount
+          if (succeeded.includes(flight)) confirmed += amount
+        }
+      }
+      if (!valid || sum !== contractTotal) throw new Error('تفکیک مبلغ مسیرهای نیرا برای تسویه معتبر نیست؛ خرید را تکرار نکنید و با پشتیبانی تماس بگیرید.')
+      successfulAmount = confirmed
+    }
+  }
 
   successfulAmount=Math.min(
     successfulAmount,
@@ -3976,9 +4080,8 @@ contractData.value=
       case'credit':
         try { await updateCreditAfterIssue(contractData.value, settlement.successfulAmount) }
         catch (error: any) {
-          creditSettlementWarning.value = error?.message || 'تسویه اعتبار حساب تأیید نشد.'
+          creditSettlementWarning.value = 'کسر اعتبار حساب تأیید نشد.'
           console.error('Credit settlement failed:', error)
-          toast.error(creditSettlementWarning.value)
         }
         break
       case'agency':
