@@ -85,31 +85,31 @@ const detailItems = p => [
 
   { label:'تعداد تخت', value:displayValue(p.bedNumber ?? p.beds, ' تخت'), icon:'bed' },
 
-  { label:'تعداد اتاق', value:displayValue(p.roomsNumber ?? p.rooms, ' اتاق'), icon:'door-open' },
+  { label:'تعداد اتاق', value:displayValue(p.roomsNumber ?? p.rooms, ' اتاق'), icon:'room' },
 
-  { label:'طبقه', value:displayValue(p.floor), icon:'ladder' },
+  { label:'طبقه', value:displayValue(p.floor), icon:'floor' },
 
-  { label:'تعداد پله', value:displayValue(p.stairs, ' پله'), icon:'ladder' },
+  { label:'تعداد پله', value:displayValue(p.stairs, ' پله'), icon:'stairs' },
 
-  { label:'حداکثر ظرفیت', value:displayValue(p.maxCapacity, ' نفر'), icon:'people' },
+  { label:'حداکثر ظرفیت', value:displayValue(p.maxCapacity, ' نفر'), icon:'max-capacity' },
 
-  { label:'ظرفیت استاندارد', value:displayValue(p.standardCapacity, ' نفر'), icon:'people' },
+  { label:'ظرفیت استاندارد', value:displayValue(p.standardCapacity, ' نفر'), icon:'standard-capacity' },
 
-  { label:'آسانسور', value:p.lift === true ? 'دارد' : p.lift === false ? 'ندارد' : displayValue(p.elevator), icon:'arrow-down-up' },
+  { label:'آسانسور', value:p.lift === true ? 'دارد' : p.lift === false ? 'ندارد' : displayValue(p.elevator), icon:'elevator' },
 
-  { label:'پارکینگ', value:p.parking === true ? 'دارد' : p.parking === false ? 'ندارد' : displayValue(p.parking), icon:'car-front' },
+  { label:'پارکینگ', value:p.parking === true ? 'دارد' : p.parking === false ? 'ندارد' : displayValue(p.parking), icon:'parking' },
 
-  { label:'ظرفیت پارکینگ', value:p.parking === true || p.parking === 'دارد' ? displayValue(p.parkingCapacity, ' خودرو') : '—', icon:'car-front' },
+  { label:'ظرفیت پارکینگ', value:p.parking === true || p.parking === 'دارد' ? displayValue(p.parkingCapacity, ' خودرو') : '—', icon:'parking-capacity' },
 
-  { label:'متراژ', value:displayValue(p.meterage ?? p.area, ' متر'), icon:'arrows-fullscreen' },
+  { label:'متراژ', value:displayValue(p.meterage ?? p.area, ' متر'), icon:'area' },
 
-  { label:'سرویس بهداشتی', value:displayValue(p.toilet), icon:'droplet' },
+  { label:'سرویس بهداشتی', value:displayValue(p.toilet), icon:'bathroom' },
 
-  { label:'سیستم سرمایشی', value:displayValue(p.cooler), icon:'snow' },
+  { label:'سیستم سرمایشی', value:displayValue(p.cooler), icon:'cooling' },
 
-  { label:'سیستم گرمایشی', value:displayValue(p.warmer), icon:'fire' },
+  { label:'سیستم گرمایشی', value:displayValue(p.warmer), icon:'heating' },
 
-  { label:'فاصله تا حرم', value:displayValue(p.during ?? p.distanceToCenter), icon:'map' }
+  { label:'فاصله تا حرم', value:displayValue(p.during ?? p.distanceToCenter), icon:'distance' }
 
 ]
 
@@ -203,7 +203,9 @@ const detailItems = p => [
 
       <template v-else>
 
-        <header class="heading"><h1>{{ place.name }}</h1><p><i class="bi bi-geo-alt"></i> {{ place.province }} — {{ place.city }}</p></header>
+        <header class="heading"><h1>{{ place.name }}</h1>
+        <!-- <p><i class="bi bi-geo-alt"></i> {{ place.province }} — {{ place.city }}</p> -->
+        </header>
 
   <section v-if="images.length > 0" class="gallery" aria-label="تصاویر مهمانسرا">
 
@@ -278,19 +280,98 @@ const detailItems = p => [
 
         <div class="details-card">
 
-                  <aside class="details-side">
+                 <aside class="details-side">
 
-                    <section class="detail-section"><div class="detail-heading"><span class="tile-icon"><i class="bi bi-geo-alt" aria-hidden="true"></i></span><h3>آدرس</h3></div><p>{{ place.address || 'آدرس ثبت نشده است.' }}</p></section>
+  <section class="detail-section">
+    <div class="detail-heading">
+      <span class="tile-icon">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             width="24" height="24"
+             viewBox="0 0 24 24"
+             fill="none" stroke="currentColor"
+             stroke-width="1.5"
+             stroke-linecap="round"
+             stroke-linejoin="round">
+          <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/>
+          <circle cx="12" cy="10" r="3"/>
+        </svg>
+      </span>
+      <h3>آدرس</h3>
+    </div>
 
-                    <section v-if="place.hospitals?.length" class="detail-section"><div class="detail-heading"><span class="tile-icon"><i class="bi bi-hospital" aria-hidden="true"></i></span><h3>مراکز درمانی اطراف</h3></div><p v-for="(v,i) in place.hospitals" :key="i">{{ stripHtml(v) }}</p></section>
+    <p>{{ place.address || 'آدرس ثبت نشده است.' }}</p>
+  </section>
 
-                    <section v-if="place.touristPlaces?.length" class="detail-section"><div class="detail-heading"><span class="tile-icon"><i class="bi bi-bank" aria-hidden="true"></i></span><h3>مراکز توریستی اطراف</h3></div><p v-for="(v,i) in place.touristPlaces" :key="i">{{ stripHtml(v) }}</p></section>
+  <section v-if="place.hospitals?.length" class="detail-section">
+    <div class="detail-heading">
+      <span class="tile-icon">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             width="24" height="24"
+             viewBox="0 0 24 24"
+             fill="none" stroke="currentColor"
+             stroke-width="1.5"
+             stroke-linecap="round"
+             stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="3"/>
+          <path d="M12 7v10M7 12h10"/>
+        </svg>
+      </span>
+      <h3>مراکز درمانی اطراف</h3>
+    </div>
 
-                    <section v-if="place.importantPlaces?.length" class="detail-section"><div class="detail-heading"><span class="tile-icon"><i class="bi bi-bag" aria-hidden="true"></i></span><h3>مراکز ضروری اطراف</h3></div><p v-for="(v,i) in place.importantPlaces" :key="i">{{ stripHtml(v) }}</p></section>
+    <p v-for="(v,i) in place.hospitals" :key="i">
+      {{ stripHtml(v) }}
+    </p>
+  </section>
 
-                  </aside>
+  <section v-if="place.touristPlaces?.length" class="detail-section">
+    <div class="detail-heading">
+      <span class="tile-icon">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             width="24" height="24"
+             viewBox="0 0 24 24"
+             fill="none" stroke="currentColor"
+             stroke-width="1.5"
+             stroke-linecap="round"
+             stroke-linejoin="round">
+          <path d="m3 9 9-6 9 6H3Z"/>
+          <path d="M5 10v7M10 10v7M14 10v7M19 10v7"/>
+          <path d="M3 18h18M2 21h20"/>
+        </svg>
+      </span>
+      <h3>مراکز توریستی اطراف</h3>
+    </div>
 
-                  <div class="details-grid"><div v-for="item in detailItems(place)" :key="item.label" class="detail-item"><span class="tile-icon"><i :class="`bi bi-${item.icon}`" aria-hidden="true"></i></span><div><span class="detail-label">{{ item.label }}</span><strong>{{ item.value }}</strong></div></div></div>
+    <p v-for="(v,i) in place.touristPlaces" :key="i">
+      {{ stripHtml(v) }}
+    </p>
+  </section>
+
+  <section v-if="place.importantPlaces?.length" class="detail-section">
+    <div class="detail-heading">
+      <span class="tile-icon">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             width="24" height="24"
+             viewBox="0 0 24 24"
+             fill="none" stroke="currentColor"
+             stroke-width="1.5"
+             stroke-linecap="round"
+             stroke-linejoin="round">
+          <path d="M4 7h16l1 14H3L4 7Z"/>
+          <path d="M8 9V6a4 4 0 0 1 8 0v3"/>
+        </svg>
+      </span>
+      <h3>مراکز ضروری اطراف</h3>
+    </div>
+
+    <p v-for="(v,i) in place.importantPlaces" :key="i">
+      {{ stripHtml(v) }}
+    </p>
+  </section>
+
+</aside>
+
+                  <div class="details-grid"><div v-for="item in detailItems(place)" :key="item.label" class="detail-item"><span class="tile-icon"><img :src="`/icons/mehmansara/icons/${item.icon}.svg`" width="24" height="24" alt="" aria-hidden="true" /></span><div><span class="detail-label">{{ item.label }}</span><strong>{{ item.value }}</strong></div></div></div>
 
                 </div>
 

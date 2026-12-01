@@ -1,4 +1,7 @@
 <script setup>
+const props = defineProps({ hasRole: { type: Boolean, default: false } })
+const emit = defineEmits(['logout'])
+
 import { computed, ref, watch, onMounted } from 'vue'
 
 
@@ -269,14 +272,14 @@ async function createPlace() {
     const id = result?.data?._id ?? result?.data?.id ?? result?.place?._id ?? result?.place?.id ?? result?._id ?? result?.id
     if ((typeof id !== 'string' && typeof id !== 'number') || !String(id).trim()) {
       creationUnconfirmed.value = true
-      throw new Error('پاسخ ایجاد پکیج شناسه ندارد. برای جلوگیری از ثبت تکراری، فهرست را بررسی کنید.')
+      throw new Error('پاسخ ایجاد مهمانسرا شناسه ندارد. برای جلوگیری از ثبت تکراری، فهرست را بررسی کنید.')
     }
     editingId.value = id
     createdInSession.value = true
-    modalSuccess.value = 'پکیج ایجاد شد. اکنون اطلاعات تکمیلی را وارد کنید.'
+    modalSuccess.value = 'مهمانسرا ایجاد شد. اکنون اطلاعات تکمیلی را وارد کنید.'
     activeTab.value = 'details'
   } catch (e) {
-    error.value = e?.data?.message || e?.data?.error || e?.message || 'ایجاد پکیج انجام نشد.'
+    error.value = e?.data?.message || e?.data?.error || e?.message || 'ایجاد مهمانسرا انجام نشد.'
   } finally { saving.value = false }
 }
 function stripHtml(value) { return String(value || '').replace(/<br\s*\/?\s*>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&').trim() }
@@ -481,19 +484,19 @@ function statusText(v) { return statusOptions.includes(v) ? v : (v || 'ثبت ن
 function displayValue(v, suffix = '') { return v === null || v === undefined || v === '' ? 'ثبت نشده' : Array.isArray(v) ? (v.join('، ') || 'ثبت نشده') : String(v) + suffix }
 const detailItems = p => [
   { label:'تعداد تخت', value:displayValue(p.bedNumber ?? p.beds, ' تخت'), icon:'bed' },
-  { label:'تعداد اتاق', value:displayValue(p.roomsNumber ?? p.rooms, ' اتاق'), icon:'door-open' },
-  { label:'طبقه', value:displayValue(p.floor), icon:'ladder' },
-  { label:'تعداد پله', value:displayValue(p.stairs, ' پله'), icon:'ladder' },
-  { label:'حداکثر ظرفیت', value:displayValue(p.maxCapacity, ' نفر'), icon:'people' },
-  { label:'ظرفیت استاندارد', value:displayValue(p.standardCapacity, ' نفر'), icon:'people' },
-  { label:'آسانسور', value:p.lift === true ? 'دارد' : p.lift === false ? 'ندارد' : displayValue(p.elevator), icon:'arrow-down-up' },
-  { label:'پارکینگ', value:p.parking === true ? 'دارد' : p.parking === false ? 'ندارد' : displayValue(p.parking), icon:'car-front' },
-  { label:'ظرفیت پارکینگ', value:p.parking === true || p.parking === 'دارد' ? displayValue(p.parkingCapacity, ' خودرو') : '—', icon:'car-front' },
-  { label:'متراژ', value:displayValue(p.meterage ?? p.area, ' متر'), icon:'arrows-fullscreen' },
-  { label:'سرویس بهداشتی', value:displayValue(p.toilet), icon:'droplet' },
-  { label:'سیستم سرمایشی', value:displayValue(p.cooler), icon:'snow' },
-  { label:'سیستم گرمایشی', value:displayValue(p.warmer), icon:'fire' },
-  { label:'فاصله تا حرم', value:displayValue(p.during ?? p.distanceToCenter), icon:'map' }
+  { label:'تعداد اتاق', value:displayValue(p.roomsNumber ?? p.rooms, ' اتاق'), icon:'room' },
+  { label:'طبقه', value:displayValue(p.floor), icon:'floor' },
+  { label:'تعداد پله', value:displayValue(p.stairs, ' پله'), icon:'stairs' },
+  { label:'حداکثر ظرفیت', value:displayValue(p.maxCapacity, ' نفر'), icon:'max-capacity' },
+  { label:'ظرفیت استاندارد', value:displayValue(p.standardCapacity, ' نفر'), icon:'standard-capacity' },
+  { label:'آسانسور', value:p.lift === true ? 'دارد' : p.lift === false ? 'ندارد' : displayValue(p.elevator), icon:'elevator' },
+  { label:'پارکینگ', value:p.parking === true ? 'دارد' : p.parking === false ? 'ندارد' : displayValue(p.parking), icon:'parking' },
+  { label:'ظرفیت پارکینگ', value:p.parking === true || p.parking === 'دارد' ? displayValue(p.parkingCapacity, ' خودرو') : '—', icon:'parking-capacity' },
+  { label:'متراژ', value:displayValue(p.meterage ?? p.area, ' متر'), icon:'area' },
+  { label:'سرویس بهداشتی', value:displayValue(p.toilet), icon:'bathroom' },
+  { label:'سیستم سرمایشی', value:displayValue(p.cooler), icon:'cooling' },
+  { label:'سیستم گرمایشی', value:displayValue(p.warmer), icon:'heating' },
+  { label:'فاصله تا حرم', value:displayValue(p.during ?? p.distanceToCenter), icon:'distance' }
 ]
 onMounted(() => { if (canManage.value) loadPlaces() })
 
@@ -514,7 +517,7 @@ function normalizeMobile(v) {
   return /^09\d{9}$/.test(n) ? n : ''
 }
 async function openSmsModal() {
-  if (!canManage.value || smsOpen.value || smsSending.value) return
+  if (!isAdmin.value || smsOpen.value || smsSending.value) return
   smsOpen.value = true; smsLoading.value = true; smsError.value = ''; smsText.value = ''; smsProvince.value = []; smsSelected.value = []; smsResults.value = {}; smsContacts.value = []; smsFinished.value = false
   try {
     const result = await $fetch(API, {method:'GET'})
@@ -547,7 +550,7 @@ function clearSms() {
 }
 function closeSmsModal() { if (!smsSending.value && !smsLoading.value) smsOpen.value = false }
 async function sendSms() {
-  if (!canManage.value || smsSending.value || smsLoading.value || smsFinished.value) return
+  if (!isAdmin.value || smsSending.value || smsLoading.value || smsFinished.value) return
   const sms = smsText.value.trim(), targets = [...smsTargets.value]
   smsError.value = ''
   if (!sms) { smsError.value = 'متن پیامک الزامی است.'; return }
@@ -593,11 +596,12 @@ for (const source of [success, modalSuccess]) {
       </div>
       <div class="toolbar">
         <div class="toolbar-buttons">
-          <button class="outline-button" type="button" @click="openSmsModal"><i class="bi bi-envelope" aria-hidden="true"></i> ارسال پیامک</button>
+          <button v-if="isAdmin" class="outline-button" type="button" @click="openSmsModal"><i class="bi bi-envelope" aria-hidden="true"></i> ارسال پیامک</button>
           <button class="filled-button" type="button" :disabled="exportingPdf" @click="downloadPdf"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ exportingPdf ? 'در حال ساخت PDF...' : 'دانلود PDF' }}</button>
           <button class="outline-button" type="button" :disabled="exportingExcel" @click="downloadExcel"><i class="bi bi-file-earmark-excel" aria-hidden="true"></i> {{ exportingExcel ? 'در حال دریافت اکسل...' : 'دانلود Excel' }}</button>
-          <UiBaseButton v-if="isAdmin" class="create-package-btn" label="ایجاد پکیج" variant="filled" color="primary" icon='<i class="bi bi-plus-lg"></i>' @click="openCreateModal" />
+          <UiBaseButton v-if="isAdmin" class="create-package-btn" label="ایجاد مهمانسرا" variant="filled" color="primary" icon='<i class="bi bi-plus-lg"></i>' @click="openCreateModal" />
           <button class="outline-button" type="button" @click="search='';provinceFilter='';cityFilter='';holderFilter='';statusFilter='' "><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> پاک کردن فیلتر</button>
+          <button v-if="props.hasRole" class="outline-button logout-button" type="button" @click="emit('logout')"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> خروج از حساب</button>
         </div>
         <span class="results-count">{{ filtered.length }} مهمانسرا</span>
       </div>
@@ -623,13 +627,97 @@ for (const source of [success, modalSuccess]) {
               </tr>
               <tr v-if="expandedId===place._id" class="detail-row"><td colspan="7">
                 <div class="details-card">
-                  <aside class="details-side">
-                    <section class="detail-section"><div class="detail-heading"><span class="tile-icon"><i class="bi bi-geo-alt" aria-hidden="true"></i></span><h3>آدرس</h3></div><p>{{ place.address || 'آدرس ثبت نشده است.' }}</p></section>
-                    <section v-if="place.hospitals?.length" class="detail-section"><div class="detail-heading"><span class="tile-icon"><i class="bi bi-hospital" aria-hidden="true"></i></span><h3>مراکز درمانی اطراف</h3></div><p v-for="(v,i) in place.hospitals" :key="i">{{ stripHtml(v) }}</p></section>
-                    <section v-if="place.touristPlaces?.length" class="detail-section"><div class="detail-heading"><span class="tile-icon"><i class="bi bi-bank" aria-hidden="true"></i></span><h3>مراکز توریستی اطراف</h3></div><p v-for="(v,i) in place.touristPlaces" :key="i">{{ stripHtml(v) }}</p></section>
-                    <section v-if="place.importantPlaces?.length" class="detail-section"><div class="detail-heading"><span class="tile-icon"><i class="bi bi-bag" aria-hidden="true"></i></span><h3>مراکز ضروری اطراف</h3></div><p v-for="(v,i) in place.importantPlaces" :key="i">{{ stripHtml(v) }}</p></section>
-                  </aside>
-                  <div class="details-grid"><div v-for="item in detailItems(place)" :key="item.label" class="detail-item"><span class="tile-icon"><i :class="`bi bi-${item.icon}`" aria-hidden="true"></i></span><div><span class="detail-label">{{ item.label }}</span><strong>{{ item.value }}</strong></div></div></div>
+                 <aside class="details-side">
+
+  <section class="detail-section">
+    <div class="detail-heading">
+      <span class="tile-icon">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             width="24" height="24"
+             viewBox="0 0 24 24"
+             fill="none" stroke="currentColor"
+             stroke-width="1.5"
+             stroke-linecap="round"
+             stroke-linejoin="round">
+          <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/>
+          <circle cx="12" cy="10" r="3"/>
+        </svg>
+      </span>
+      <h3>آدرس</h3>
+    </div>
+
+    <p>{{ place.address || 'آدرس ثبت نشده است.' }}</p>
+  </section>
+
+  <section v-if="place.hospitals?.length" class="detail-section">
+    <div class="detail-heading">
+      <span class="tile-icon">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             width="24" height="24"
+             viewBox="0 0 24 24"
+             fill="none" stroke="currentColor"
+             stroke-width="1.5"
+             stroke-linecap="round"
+             stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="3"/>
+          <path d="M12 7v10M7 12h10"/>
+        </svg>
+      </span>
+      <h3>مراکز درمانی اطراف</h3>
+    </div>
+
+    <p v-for="(v,i) in place.hospitals" :key="i">
+      {{ stripHtml(v) }}
+    </p>
+  </section>
+
+  <section v-if="place.touristPlaces?.length" class="detail-section">
+    <div class="detail-heading">
+      <span class="tile-icon">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             width="24" height="24"
+             viewBox="0 0 24 24"
+             fill="none" stroke="currentColor"
+             stroke-width="1.5"
+             stroke-linecap="round"
+             stroke-linejoin="round">
+          <path d="m3 9 9-6 9 6H3Z"/>
+          <path d="M5 10v7M10 10v7M14 10v7M19 10v7"/>
+          <path d="M3 18h18M2 21h20"/>
+        </svg>
+      </span>
+      <h3>مراکز توریستی اطراف</h3>
+    </div>
+
+    <p v-for="(v,i) in place.touristPlaces" :key="i">
+      {{ stripHtml(v) }}
+    </p>
+  </section>
+
+  <section v-if="place.importantPlaces?.length" class="detail-section">
+    <div class="detail-heading">
+      <span class="tile-icon">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             width="24" height="24"
+             viewBox="0 0 24 24"
+             fill="none" stroke="currentColor"
+             stroke-width="1.5"
+             stroke-linecap="round"
+             stroke-linejoin="round">
+          <path d="M4 7h16l1 14H3L4 7Z"/>
+          <path d="M8 9V6a4 4 0 0 1 8 0v3"/>
+        </svg>
+      </span>
+      <h3>مراکز ضروری اطراف</h3>
+    </div>
+
+    <p v-for="(v,i) in place.importantPlaces" :key="i">
+      {{ stripHtml(v) }}
+    </p>
+  </section>
+
+</aside>
+                  <div class="details-grid"><div v-for="item in detailItems(place)" :key="item.label" class="detail-item"><span class="tile-icon"><img :src="`/icons/mehmansara/icons/${item.icon}.svg`" width="24" height="24" alt="" aria-hidden="true" /></span><div><span class="detail-label">{{ item.label }}</span><strong>{{ item.value }}</strong></div></div></div>
                 </div>
               </td></tr>
             </template>
@@ -639,7 +727,7 @@ for (const source of [success, modalSuccess]) {
     </div>
     <div v-if="modalOpen && isAdmin" class="modal-backdrop" @click.self="closeModal">
       <div class="modal" role="dialog" aria-modal="true" aria-label="فرم مهمانسرا">
-        <header class="modal-head"><h2>{{ createdInSession ? 'تکمیل اطلاعات پکیج' : editingId ? 'ویرایش مهمانسرا' : 'ایجاد پکیج جدید' }}</h2><button class="close-btn" @click="closeModal">×</button></header>
+        <header class="modal-head"><h2>{{ createdInSession ? 'تکمیل اطلاعات پکیج' : editingId ? 'ویرایش مهمانسرا' : 'ایجاد مهمانسرا جدید' }}</h2><button class="close-btn" @click="closeModal">×</button></header>
         <nav class="tabs"><button v-for="(tab,index) in tabs" :key="tab.id" :class="{active:activeTab===tab.id}" :disabled="saving || (!packageCreated && index > 0)" @click="goToStep(index)">{{ index + 1 }}. {{ tab.label }}</button></nav>
         <div class="modal-body">
 
@@ -734,11 +822,11 @@ for (const source of [success, modalSuccess]) {
           </div>
           <div v-else class="html-list"><label class="field"><span>{{ tabs.find(t=>t.id===activeTab)?.label }}</span><textarea v-model="newText[activeTab]" rows="8" placeholder="هر مرکز را در یک خط وارد کنید" /></label><p class="center-hint">هر مرکز را در یک خط بنویسید. متن هنگام ذخیره ثبت می‌شود و قابل ویرایش است.</p></div>
         </div>
-        <footer class="modal-footer"><div class="footer-buttons"><UiBaseButton label="انصراف" variant="outline" color="primary" @click="closeModal" /><UiBaseButton v-if="tabIndex > 0" label="مرحله قبل" variant="outline" color="primary" @click="previousStep" /><UiBaseButton v-if="!packageCreated" label="ایجاد پکیج" variant="filled" color="primary" :loading="saving" :disabled="saving || creationUnconfirmed" @click="createPlace" /><UiBaseButton v-if="packageCreated && tabIndex < tabs.length - 1" :disabled="saving" label="مرحله بعد" variant="filled" color="primary" @click="nextStep" /><UiBaseButton v-if="packageCreated && (!createdInSession || tabIndex === tabs.length - 1)" :label="createdInSession ? 'ذخیره اطلاعات' : 'ذخیره تغییرات'" variant="filled" color="primary" :loading="saving" :disabled="saving" @click="savePlace" /></div></footer>
+        <footer class="modal-footer"><div class="footer-buttons"><UiBaseButton label="انصراف" variant="outline" color="primary" @click="closeModal" /><UiBaseButton v-if="tabIndex > 0" label="مرحله قبل" variant="outline" color="primary" @click="previousStep" /><UiBaseButton v-if="!packageCreated" label="ایجاد مهمانسرا" variant="filled" color="primary" :loading="saving" :disabled="saving || creationUnconfirmed" @click="createPlace" /><UiBaseButton v-if="packageCreated && tabIndex < tabs.length - 1" :disabled="saving" label="مرحله بعد" variant="filled" color="primary" @click="nextStep" /><UiBaseButton v-if="packageCreated && (!createdInSession || tabIndex === tabs.length - 1)" :label="createdInSession ? 'ذخیره اطلاعات' : 'ذخیره تغییرات'" variant="filled" color="primary" :loading="saving" :disabled="saving" @click="savePlace" /></div></footer>
       </div>
 
     </div>
-    <div v-if="smsOpen && canManage" class="modal-backdrop sms-backdrop" @keydown.esc.stop="closeSmsModal">
+    <div v-if="smsOpen && isAdmin" class="modal-backdrop sms-backdrop" @keydown.esc.stop="closeSmsModal">
       <section class="modal sms-modal" role="dialog" aria-modal="true" aria-labelledby="sms-title">
         <header class="modal-head"><h2 id="sms-title">ارسال پیامک به کلیدداران</h2><button class="close-btn" :disabled="smsSending || smsLoading" @click="closeSmsModal">×</button></header>
         <div class="modal-body">
@@ -993,4 +1081,9 @@ for (const source of [success, modalSuccess]) {
 
 <style scoped>
 .sms-modal{width:min(850px,100%)}.sms-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start}.sms-recipients{display:grid;gap:12px;min-width:0}.sms-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}.sms-tools .outline-button{min-height:32px;padding:4px 10px;font-size:12px}.sms-list{max-height:280px;overflow:auto;border:1px solid #e0e2ec;border-radius:12px;padding:6px 12px}.sms-person{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #eee;font-size:13px}.sms-person:last-child{border:0}.sms-person span{flex:1}.sms-person small{display:block;color:#777}.sms-person span small{text-align:right;margin-top:4px}.sms-person input{accent-color:var(--primary)}.sms-ok{color:#16a34a}.sms-fail{color:#dc2626}.sms-modal button:disabled{opacity:.5;cursor:not-allowed}.sms-grid textarea{resize:vertical;min-height:180px}@media(max-width:640px){.sms-grid{grid-template-columns:1fr;gap:16px}.sms-list{max-height:240px}}@media print{.sms-backdrop{display:none!important}}
+</style>
+
+<style scoped>
+.logout-button { color: #dc2626; border-color: #fecaca; }
+.logout-button:hover { background: #fef2f2; color: #b91c1c; }
 </style>

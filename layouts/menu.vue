@@ -17,7 +17,7 @@ const headerHome = computed(() => isMehmansaraPage.value ? '/mehmansara' : isRes
         </NuxtLink>
         <NuxtLink :to="headerHome" class="min-w-0 text-center text-[12px] font-extrabold leading-5 text-primary sm:text-lg lg:text-xl">{{ headerTitle }}</NuxtLink>
         <div class="flex min-w-0 items-center justify-end">
-          <img v-if="isMehmansaraPage" src="/icons/mehmansara/bank-logo.png" alt="بانک تجارت" class="max-h-9 max-w-full object-contain sm:max-h-12" />
+          <img v-if="isMehmansaraPage" src="/icons/mehmansara/bank.png" alt="بانک تجارت" class="max-h-9 max-w-full object-contain sm:max-h-12" />
         </div>
       </div>
     </header>

@@ -8,11 +8,24 @@ definePageMeta({ layout: 'menu' })
 
 const store = useMehmansaraStore()
 
-const role = useCookie('role')
+const cookieOptions = { path: '/', sameSite: 'lax', secure: !import.meta.dev }
+const role = useCookie('role', cookieOptions)
+const token = useCookie('mehmansara_token', cookieOptions)
 
 const userRole = computed(() => String(role.value ?? '').trim().toLowerCase())
 
 const canViewManagement = computed(() => ['admin', 'operator'].includes(userRole.value))
+
+const hasRole = computed(() => userRole.value.length > 0)
+
+const logout = async () => {
+  token.value = null
+  role.value = null
+
+  await navigateTo('/mehmansara/login', {
+    replace: true
+  })
+}
 
 const selectedProvince = ref('اصفهان')
 
@@ -94,7 +107,18 @@ useHead({ title: 'مهمانسراهای بانک تجارت' })
 
   <div dir="rtl" :class="{ 'management-root': canViewManagement }">
 
-    <MehmansaraManagementPanel v-if="canViewManagement" />
+    <div v-if="hasRole && !canViewManagement" class="mx-auto flex max-w-[1440px] justify-end px-4 py-3">
+      <button
+        type="button"
+        class="inline-flex items-center gap-2 rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-bold text-red-600 transition-colors hover:bg-red-50"
+        @click="logout"
+      >
+        <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
+        خروج از حساب
+      </button>
+    </div>
+
+    <MehmansaraManagementPanel v-if="canViewManagement" :has-role="hasRole" @logout="logout" />
 
     <div v-else class="mehmansara-page">
 
