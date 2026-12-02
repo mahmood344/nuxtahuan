@@ -44,6 +44,13 @@ import { searchAllProviders } from '~/services/searchFlights.js'
 import { NIRA_FLIGHT_CLASSES } from './niraFlightClasses.js'
 export const useFlightStore = defineStore('flights', {
   state: () => ({
+    contractCompanies: [],
+    contractCompaniesLoading: false,
+    contractCompaniesError: '',
+    contractCompaniesLoaded: false,
+    contractCompanyAccount: '',
+    contractCompanyRequestId: 0,
+    selectedContractCompany: null,
      niraFlightClasses: NIRA_FLIGHT_CLASSES,
     niraFlightClassMap: NIRA_FLIGHT_CLASS_MAP,
     popularCities: [
@@ -788,6 +795,34 @@ getAirlineByCode:(state)=>(value)=>{
   },
 
   actions: {
+    setContractCompanyAccount(key) {
+      if (this.contractCompanyAccount === key) return
+      this.contractCompanyRequestId++
+      this.contractCompanyAccount = key
+      this.contractCompanies = []
+      this.contractCompaniesLoaded = false
+      this.contractCompaniesLoading = false
+      this.contractCompaniesError = ''
+      this.selectedContractCompany = null
+    },
+    async loadContractCompanies(key) {
+      if (!key || key !== this.contractCompanyAccount || this.contractCompaniesLoaded || this.contractCompaniesLoading) return
+      const requestId = ++this.contractCompanyRequestId
+      this.contractCompaniesLoading = true
+      this.contractCompaniesError = ''
+      try {
+        const response = await $fetch('https://api.ahuan.ir/api/Contract/company/companies', { method: 'GET', retry: 0 })
+        const rows = response?.data ?? response
+        if (!Array.isArray(rows)) throw new Error('Invalid companies response')
+        if (requestId !== this.contractCompanyRequestId) return
+        this.contractCompanies = rows.filter(x => x?.company && x?.code != null && String(x.code).trim()).map(x => ({ company: String(x.company), companyId: x.companyId, code: String(x.code) }))
+        this.contractCompaniesLoaded = true
+      } catch (error) {
+        if (requestId === this.contractCompanyRequestId) this.contractCompaniesError = 'دریافت لیست شرکت‌ها ناموفق بود.'
+      } finally {
+        if (requestId === this.contractCompanyRequestId) this.contractCompaniesLoading = false
+      }
+    },
     async loadAirportByCode(code){
   const normalized=
     String(code||'')
@@ -1151,6 +1186,7 @@ clearPartoSessionId(){
 //     },
 
    logout() {
+      this.setContractCompanyAccount('')
       // پاک کردن تمامی کوکی‌ها در هنگام خروج
       const token = useCookie('token', { path: '/' })
       const userCookie = useCookie('user_data', { path: '/' })
@@ -1216,6 +1252,7 @@ clearPartoSessionId(){
     },
 
     clearSelectedFlights() {
+      this.selectedContractCompany = null
       this.selectedFlight = null
       this.selectedDepartureFlight = null
       this.selectedReturnFlight = null

@@ -177,6 +177,7 @@
             : 'نام شهر را جستجو کنید...'
         "
         :items="snappTripCities"
+        :default-items="snappTripPopularCities"
         item-text="name"
         item-value="code"
         v-model="snappTripCity"
@@ -384,6 +385,14 @@ const snappTripCities=
    })
   )
 })
+const snappTripPopularCities = computed(() =>
+  hotelStore.snappTripPopularCities.map(item => ({
+    code: item.id,
+    name: item.title,
+    stateName: item.stateName,
+    titleEn: item.titleEn
+  }))
+)
 const openDatePicker = async () => {
   await nextTick()
   datePickerRef.value

@@ -59,6 +59,7 @@
 </th>
 
               <th class="px-3 py-2 text-center">جنسیت</th>
+              <th v-if="contractCompanyAccountKey" class="px-3 py-2 text-center">شرکت</th>
 
               <th class="px-3 py-2 text-center">تاریخ تولد</th>
 
@@ -143,6 +144,7 @@
 </td>
 
               <td class="px-3 py-3 text-center">{{ formatGender(passenger.gender) }}</td>
+              <td v-if="contractCompanyAccountKey" class="px-3 py-3 text-center">{{ flightStore.selectedContractCompany?.company || '-' }}</td>
 
               <td class="px-3 py-3 text-center">{{ formatBirthDate(passenger.birthDate) }}</td>
 
@@ -340,6 +342,11 @@
 
           </div>
 
+          <div v-if="contractCompanyAccountKey" class="grid grid-cols-2 items-center px-3 py-3">
+            <div class="text-center text-gray-500">شرکت</div>
+            <div class="text-center">{{ flightStore.selectedContractCompany?.company || '-' }}</div>
+          </div>
+
 
 
           <div class="grid grid-cols-2 items-center px-3 py-3">
@@ -409,6 +416,7 @@
   </h2>
 
  </div>
+
 
       <!-- Desktop -->
 
@@ -648,6 +656,7 @@
 
               </div>
 
+<div class="col-span-full flex min-w-0 flex-col gap-5 md:flex-row md:items-start [&>*]:min-w-0 [&>*]:md:flex-1">
 <div
 
   v-if="
@@ -762,6 +771,7 @@
 
 
 
+              <div :class="contractCompanyAccountKey ? 'grid min-w-0 grid-cols-1 gap-5 md:grid-cols-[minmax(0,0.65fr)_minmax(0,1.35fr)] md:!flex-[2_1_0%]' : 'contents'">
               <div>
 
                 <UiBaseAutocomplete
@@ -793,10 +803,33 @@
                 </p>
 
               </div>
+      <div v-if="contractCompanyAccountKey" class="min-w-0">
+      <UiBaseAutocomplete
+        :model-value="draftContractCompanyCode"
+        :items="flightStore.contractCompanies"
+        item-text="company"
+        item-value="code"
+        label="شرکت"
+        placeholder="نام یا کد شرکت را جستجو کنید"
+        :clearable="true"
+        :rtl="true"
+        :loading="flightStore.contractCompaniesLoading"
+        @focus="flightStore.loadContractCompanies(contractCompanyAccountKey)"
+        @update:model-value="onContractCompanyChange"
+      />
+      <p v-if="flightStore.contractCompaniesError" class="mt-2 text-xs text-red-600">
+        {{ flightStore.contractCompaniesError }}
+        <button type="button" class="underline" @click="flightStore.loadContractCompanies(contractCompanyAccountKey)">تلاش مجدد</button>
+      </p>
+    </div>
+              </div>
 
 
 
-              <div class="space-y-1 text-right md:col-span-3">
+              
+</div>
+
+            <div class="space-y-1 text-right md:col-span-3">
 
                 <div class="mb-3 pr-1 text-xs text-gray-400">تاریخ تولد</div>
 
@@ -1309,9 +1342,10 @@
 
 <script setup>
 
-import { computed, reactive, ref } from 'vue'
 
-import {useFlightStore} from '\~/stores/flights'
+import { computed, reactive, ref, watch } from 'vue'
+
+import {useFlightStore} from '~/stores/flights'
 
 import { useRoute } from '#app'
 
@@ -1383,6 +1417,7 @@ const countriesLoading=
 }
 
 const props = defineProps({
+  showCompany: { type: Boolean, default: false },
 
   mode: {
 
@@ -1431,6 +1466,30 @@ const props = defineProps({
 })
 
 
+
+
+const contractCompanyCookie = useCookie('user_data')
+const contractCompanyAccountKey = computed(() => {
+  if (props.mode !== 'passengers' || (!props.showCompany && isHotelBooking.value)) return ''
+  const raw = contractCompanyCookie.value
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    const user = parsed?.data ?? parsed
+    const id = Number(user?.companyId)
+    return Number.isSafeInteger(id) && id > 0 && user?.mobile
+      ? `${user.mobile}:${id}` : ''
+  } catch { return '' }
+})
+watch(contractCompanyAccountKey, key => {
+  if (props.mode !== 'passengers' || (!props.showCompany && isHotelBooking.value)) return
+  flightStore.setContractCompanyAccount(key)
+  if (key) flightStore.loadContractCompanies(key)
+}, { immediate: true })
+const draftContractCompanyCode = ref('')
+function onContractCompanyChange(value) {
+  const code = String(value?.code ?? extractValue(value) ?? '')
+  draftContractCompanyCode.value = code
+}
 
 const genderOptions = [
 
@@ -1661,6 +1720,7 @@ const passengerColumnCount = computed(() => {
   if (hasNationalCodeColumn.value) count += 1
 
   if (hasPassportNumberColumn.value) count += 3
+  if (contractCompanyAccountKey.value) count += 1
 
   return count + 1
 
@@ -2520,6 +2580,7 @@ function normalizePassportDate(value){
 }
 
 function openPassengerEdit(index) {
+  draftContractCompanyCode.value = flightStore.selectedContractCompany?.code ?? ''
 
   const item = props.passengers[index]
 
@@ -3113,6 +3174,9 @@ function submitPassengerEdit(){
 
 
 
+  if (contractCompanyAccountKey.value) {
+    flightStore.selectedContractCompany = flightStore.contractCompanies.find(item => item.code === draftContractCompanyCode.value) ?? null
+  }
   emit('update:passengers',next)
 
   closePassengerModal()
