@@ -725,6 +725,7 @@ mode="aside"
  <!-- ========================= -->
 
  <PassengerInfoForm
+  :show-company="true"
   ref="passengerFormRef"
  />
 
@@ -770,6 +771,7 @@ mode="aside"
 
  <BookingInfoTable
   mode="passengers"
+  :show-company="true"
   :flight-type="flightType"
   :passengers="bookingData.passengers"
   @update:passengers="bookingData.passengers=$event"
@@ -1449,6 +1451,7 @@ function resetBookingSelection() {
   flightStore.cancelAllPendingRequests()
   flightStore.clearSelectedFlights()
   hotelStore.clearRooms()
+  flightStore.selectedContractCompany = null
 }
 
 function getErrorMessage(
@@ -1816,6 +1819,9 @@ const hotelMapLink=computed(()=>{
 
 
 const PAYMENT_SESSION_KEY='flight_payment_session'
+
+const DEBUG_STOP_BEFORE_PAYMENT = false
+const debugPaymentEnabled = import.meta.dev && DEBUG_STOP_BEFORE_PAYMENT
 
 const formshaparakRef=ref(null)
 
@@ -2386,7 +2392,10 @@ function buildHotelContractPayload(
 
   customerId:4,
 
-  companyId: getLoggedInCompanyId(),
+  companyId: getLoggedInCompanyId() && flightStore.selectedContractCompany
+   ? normalizeCompanyId(flightStore.selectedContractCompany.companyId) ?? getLoggedInCompanyId()
+   : getLoggedInCompanyId(),
+  ...(getLoggedInCompanyId() && flightStore.selectedContractCompany ? { accountCode: flightStore.selectedContractCompany.code } : {}),
 
   userName:
    getHotelLoginMobile(),
@@ -2662,7 +2671,8 @@ async function updateHotelContract(payload){
 function buildHotelUpdateContractPayload({
  passengers,
  contact,
- reservationCode=''
+ reservationCode='',
+ userAccountCode=''
 }){
 
  const addPayload=
@@ -3039,7 +3049,10 @@ function buildHotelUpdateContractPayload({
 
   ...addResponse,
 
-  companyId: normalizeCompanyId(addPayload?.companyId),
+  companyId: getLoggedInCompanyId() && flightStore.selectedContractCompany
+   ? normalizeCompanyId(flightStore.selectedContractCompany.companyId) ?? getLoggedInCompanyId()
+   : getLoggedInCompanyId(),
+  ...(userAccountCode ? { accountCode: userAccountCode } : (getLoggedInCompanyId() && flightStore.selectedContractCompany ? { accountCode: flightStore.selectedContractCompany.code } : (addPayload?.accountCode != null || addResponse?.accountCode != null ? { accountCode: null } : {}))),
 
   id:
    contractId,
@@ -3258,15 +3271,15 @@ async function fetchPaymentAccount(){
  }
  const credit=Number(rawCredit)
  if(noLimit||credit!==0) handleResetTravelCard()
- return {noLimit,credit}
+ return {noLimit,credit,accountCode:String(response?.data?.accountCode ?? response?.accountCode ?? '').trim()}
 }
 async function createHotelPaymentData(){
- const {noLimit,credit}=await fetchPaymentAccount()
+ const {noLimit,credit,accountCode}=await fetchPaymentAccount()
  const totalPrice=Number(hotelFinalPrice.value||0)
  if(!Number.isFinite(totalPrice)||totalPrice<=0) throw new Error('مبلغ کل قرارداد معتبر نیست')
  const email=String(bookingData.value?.contact?.email||'').trim()
  const mobile=getHotelRecipientMobile(bookingData.value?.contact||{})
- const base={totalPrice,payableAmount:totalPrice,travelCardUsed:false,travelCardAmount:0,travelCardNumber:'',email,mobile}
+ const base={totalPrice,payableAmount:totalPrice,travelCardUsed:false,travelCardAmount:0,travelCardNumber:'',email,mobile,accountCode}
  if(noLimit) return {...base,type:'agency'}
  if(credit!==0){
   if(credit>=totalPrice) return {...base,type:'credit'}
@@ -4221,7 +4234,7 @@ async function handleFinalPayment(){
    )
 
   // اعتبار حساب قبل از رزرو تامین‌کننده بررسی می‌شود.
-  await createHotelPaymentData()
+  const initialPaymentData = await createHotelPaymentData()
 
   let providerResult=null
   let reservationCode=''
@@ -4306,7 +4319,8 @@ async function handleFinalPayment(){
     contact:
      bookingData.value.contact,
 
-    reservationCode
+    reservationCode,
+    userAccountCode: initialPaymentData.accountCode
 
    })
 
@@ -4363,6 +4377,11 @@ async function handleFinalPayment(){
    * agency/credit/travelcard -> /verify
    * gateway/travelcard-gateway -> Bank -> /verify
    */
+  if (debugPaymentEnabled) {
+   console.info('DEBUG: Hotel payment stopped before redirect.')
+   return
+  }
+
   await continueHotelPayment(
    paymentSession
   )

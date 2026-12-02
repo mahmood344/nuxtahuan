@@ -180,6 +180,7 @@
 
   <div v-if="flightStore.currentStep === formStep" class="space-y-4">
   <PassengerInfoForm
+    :show-company="true"
     ref="passengerFormRef"
   />
 
@@ -193,6 +194,7 @@
 
   <BookingInfoTable
     mode="passengers"
+    :show-company="true"
     :flight-type="flightType"
     :passengers="bookingData.passengers"
     @update:passengers="bookingData.passengers = $event"
@@ -2494,7 +2496,10 @@ if (passengersTotal !== contractTotal) {
       id:0,
 
      userName: getLoggedInMobile(),
-      companyId: getLoggedInCompanyId(),
+      companyId: getLoggedInCompanyId() && flightStore.selectedContractCompany
+        ? normalizeCompanyId(flightStore.selectedContractCompany.companyId) ?? getLoggedInCompanyId()
+        : getLoggedInCompanyId(),
+      ...(getLoggedInCompanyId() && flightStore.selectedContractCompany ? { accountCode: flightStore.selectedContractCompany.code } : {}),
 
       email:
         String(
@@ -4275,7 +4280,7 @@ const contactInfo = {
     
 
     // بررسی اعتبار و تعیین روش پرداخت قبل از رزرو
-    await createPaymentData(contactInfo.mobile)
+    const initialPaymentData = await createPaymentData(contactInfo.mobile)
 
     // پیش از رزرو واقعی، از وجود شناسه معتبر برای تمام پروازها مطمئن شو.
     resolveSavedContractFlightIds(currentContractData.value, selectedFlights)
@@ -4314,7 +4319,8 @@ const contactInfo = {
         selectedFlights,
         reserveResults,
         passengers,
-        contactInfo
+        contactInfo,
+        userAccountCode: initialPaymentData.accountCode
       })
 
     /*
@@ -4434,6 +4440,7 @@ function buildUpdateContractPayload({
   reserveResults,
   passengers,
   contactInfo,
+  userAccountCode = '',
   
 }) {
   const addPayload = currentContractData?.addPayload || {}
@@ -4575,7 +4582,10 @@ const contractPassengers=
   return {
     ...addPayload,
     ...getContractPassengerCounts(passengers),
-    companyId: normalizeCompanyId(addPayload?.companyId),
+    companyId: getLoggedInCompanyId() && flightStore.selectedContractCompany
+        ? normalizeCompanyId(flightStore.selectedContractCompany.companyId) ?? getLoggedInCompanyId()
+        : getLoggedInCompanyId(),
+    ...(userAccountCode ? { accountCode: userAccountCode } : (getLoggedInCompanyId() && flightStore.selectedContractCompany ? { accountCode: flightStore.selectedContractCompany.code } : (addPayload?.accountCode != null ? { accountCode: null } : {}))),
 
   id: contractId,
 
@@ -4661,7 +4671,7 @@ async function fetchPaymentAccount() {
       String(raw).trim() === '' || !Number.isFinite(Number(raw))) {
     throw new Error('اطلاعات اعتبار حساب معتبر نیست.')
   }
-  return { noLimit: account.noLimit, credit: Number(raw) }
+  return { noLimit: account.noLimit, credit: Number(raw), accountCode: String(account?.accountCode ?? '').trim() }
 }
 
 async function createPaymentData(recipientMobile) {
@@ -4673,9 +4683,9 @@ async function createPaymentData(recipientMobile) {
   if (!/^09\d{9}$/.test(mobile))
     throw new Error('شماره موبایل دریافت‌کننده بلیط معتبر نیست')
 
-  const { noLimit, credit } = await fetchPaymentAccount()
+  const { noLimit, credit, accountCode } = await fetchPaymentAccount()
   const base = { totalPrice, payableAmount: totalPrice, travelCardUsed: false,
-    travelCardAmount: 0, travelCardNumber: '', email, mobile }
+    travelCardAmount: 0, travelCardNumber: '', email, mobile, accountCode }
   if (noLimit || credit !== 0) {
     handleResetTravelCard()
     if (noLimit) return { ...base, type: 'agency' }
