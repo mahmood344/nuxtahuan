@@ -226,6 +226,7 @@ class="grid grid-cols-2 w-fit mx-auto gap-x-6 gap-y-4 py-4 md:w-full md:max-w-[5
             : 'نام شهر را جستجو کنید...'
         "
         :items="snappTripCities"
+        :default-items="snappTripPopularCities"
         item-text="name"
         item-value="code"
         :disabled="hotelStore.snappTripCitiesLoading"
@@ -399,6 +400,18 @@ const snappTripCities=computed(()=>{
  })).filter(item=>item.code>0&&item.name)
 })
 
+
+const snappTripPopularCities = computed(() => {
+  const items = Array.isArray(hotelStore.snappTripPopularCities)
+    ? hotelStore.snappTripPopularCities
+    : []
+  return items.map(item => ({
+    code: Number(item?.id || 0),
+    name: String(item?.title || item?.name || ''),
+    stateName: String(item?.stateName || ''),
+    titleEn: String(item?.titleEn || '')
+  })).filter(item => item.code > 0 && item.name)
+})
 
 let snappTripCitiesRequest = null
 

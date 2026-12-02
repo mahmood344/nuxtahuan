@@ -17,6 +17,10 @@ const props = defineProps({
     required: true,
     default: () => []
   },
+  defaultItems: {
+    type: Array,
+    default: null
+  },
   itemText: {
     type: String,
     default: 'label'
@@ -140,7 +144,7 @@ const inputValue = computed(() => {
 
 const filteredItems = computed(() => {
   if (!isUserTyping.value || !search.value.trim()) {
-    return internalItems.value
+    return props.defaultItems ?? internalItems.value
   }
 
   const lowerSearch = search.value.toLowerCase()
@@ -264,6 +268,7 @@ const closeMenu = () => {
 // باز کردن لیست
 const openMenu = async () => {
   if (props.disabled) return
+  if (props.defaultItems !== null && isMenuOpen.value) return
 
   isMenuOpen.value = true
   isFocused.value = true
@@ -292,6 +297,7 @@ const clear = () => {
   internalValue.value = null
 
   closeMenu()
+  if (props.defaultItems !== null) openMenu()
 
   emit('update:modelValue', null)
   emit('change', null)
@@ -330,6 +336,12 @@ const handleBlur = (event) => {
 
 const handleInput = (event) => {
   search.value = event.target.value
+  if (props.defaultItems !== null && internalValue.value !== null) {
+    selectedItem.value = null
+    internalValue.value = null
+    emit('update:modelValue', null)
+    emit('change', null)
+  }
   isUserTyping.value = true
   isMenuOpen.value = true
   activeIndex.value = -1

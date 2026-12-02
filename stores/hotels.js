@@ -26,6 +26,9 @@ export const useHotelStore=defineStore(
 
  snappTripCities:[],
 
+ snappTripPopularCityNames: ['تهران', 'مشهد', 'کیش', 'شیراز', 'اصفهان', 'تبریز', 'قشم', 'یزد'],
+ snappTripPopularCities:[],
+
  snappTripCitiesLoading:false,
 
  snappTripCitiesLoaded:false,
@@ -189,7 +192,11 @@ async loadSnappTripCities(){
    )
 
 
-  this.snappTripCitiesLoaded=true
+  this.snappTripPopularCities = this.snappTripPopularCityNames
+     .map(name => this.snappTripCities.find(city => city.title === name && city.id > 0))
+     .filter(Boolean)
+
+   this.snappTripCitiesLoaded=true
 
 
   // console.log(
@@ -210,6 +217,7 @@ async loadSnappTripCities(){
 
 
   this.snappTripCities=[]
+   this.snappTripPopularCities=[]
 
   this.snappTripCitiesError=
    error
