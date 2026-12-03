@@ -2392,10 +2392,10 @@ function buildHotelContractPayload(
 
   customerId:4,
 
-  companyId: getLoggedInCompanyId() && flightStore.selectedContractCompany
+  companyId: getLoggedInCompanyId() === 1 && flightStore.selectedContractCompany
    ? normalizeCompanyId(flightStore.selectedContractCompany.companyId) ?? getLoggedInCompanyId()
    : getLoggedInCompanyId(),
-  ...(getLoggedInCompanyId() && flightStore.selectedContractCompany ? { accountCode: flightStore.selectedContractCompany.code } : {}),
+  ...(getLoggedInCompanyId() === 1 && flightStore.selectedContractCompany ? { accountCode: flightStore.selectedContractCompany.code } : {}),
 
   userName:
    getHotelLoginMobile(),
@@ -3049,10 +3049,10 @@ function buildHotelUpdateContractPayload({
 
   ...addResponse,
 
-  companyId: getLoggedInCompanyId() && flightStore.selectedContractCompany
+  companyId: getLoggedInCompanyId() === 1 && flightStore.selectedContractCompany
    ? normalizeCompanyId(flightStore.selectedContractCompany.companyId) ?? getLoggedInCompanyId()
    : getLoggedInCompanyId(),
-  ...(userAccountCode ? { accountCode: userAccountCode } : (getLoggedInCompanyId() && flightStore.selectedContractCompany ? { accountCode: flightStore.selectedContractCompany.code } : (addPayload?.accountCode != null || addResponse?.accountCode != null ? { accountCode: null } : {}))),
+  ...(getLoggedInCompanyId() === 1 && flightStore.selectedContractCompany ? { accountCode: flightStore.selectedContractCompany.code } : (userAccountCode ? { accountCode: userAccountCode } : (addPayload?.accountCode != null || addResponse?.accountCode != null ? { accountCode: null } : {}))),
 
   id:
    contractId,

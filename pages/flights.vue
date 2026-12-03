@@ -2496,10 +2496,10 @@ if (passengersTotal !== contractTotal) {
       id:0,
 
      userName: getLoggedInMobile(),
-      companyId: getLoggedInCompanyId() && flightStore.selectedContractCompany
+      companyId: getLoggedInCompanyId() === 1 && flightStore.selectedContractCompany
         ? normalizeCompanyId(flightStore.selectedContractCompany.companyId) ?? getLoggedInCompanyId()
         : getLoggedInCompanyId(),
-      ...(getLoggedInCompanyId() && flightStore.selectedContractCompany ? { accountCode: flightStore.selectedContractCompany.code } : {}),
+      ...(getLoggedInCompanyId() === 1 && flightStore.selectedContractCompany ? { accountCode: flightStore.selectedContractCompany.code } : {}),
 
       email:
         String(
@@ -4320,7 +4320,8 @@ const contactInfo = {
         reserveResults,
         passengers,
         contactInfo,
-        userAccountCode: initialPaymentData.accountCode
+        userAccountCode: initialPaymentData.accountCode,
+        userCompanyId: initialPaymentData.companyId
       })
 
     /*
@@ -4441,6 +4442,7 @@ function buildUpdateContractPayload({
   passengers,
   contactInfo,
   userAccountCode = '',
+  userCompanyId = null,
   
 }) {
   const addPayload = currentContractData?.addPayload || {}
@@ -4582,10 +4584,10 @@ const contractPassengers=
   return {
     ...addPayload,
     ...getContractPassengerCounts(passengers),
-    companyId: getLoggedInCompanyId() && flightStore.selectedContractCompany
+    companyId: getLoggedInCompanyId() === 1 && flightStore.selectedContractCompany
         ? normalizeCompanyId(flightStore.selectedContractCompany.companyId) ?? getLoggedInCompanyId()
-        : getLoggedInCompanyId(),
-    ...(userAccountCode ? { accountCode: userAccountCode } : (getLoggedInCompanyId() && flightStore.selectedContractCompany ? { accountCode: flightStore.selectedContractCompany.code } : (addPayload?.accountCode != null ? { accountCode: null } : {}))),
+        : (userAccountCode ? normalizeCompanyId(userCompanyId) : null) ?? getLoggedInCompanyId(),
+    ...(getLoggedInCompanyId() === 1 && flightStore.selectedContractCompany ? { accountCode: flightStore.selectedContractCompany.code } : (userAccountCode ? { accountCode: userAccountCode } : (addPayload?.accountCode != null ? { accountCode: null } : {}))),
 
   id: contractId,
 
@@ -4671,7 +4673,7 @@ async function fetchPaymentAccount() {
       String(raw).trim() === '' || !Number.isFinite(Number(raw))) {
     throw new Error('اطلاعات اعتبار حساب معتبر نیست.')
   }
-  return { noLimit: account.noLimit, credit: Number(raw), accountCode: String(account?.accountCode ?? '').trim() }
+  return { noLimit: account.noLimit, credit: Number(raw), accountCode: String(account?.accountCode ?? '').trim(), companyId: normalizeCompanyId(account?.companyId) }
 }
 
 async function createPaymentData(recipientMobile) {
@@ -4683,9 +4685,9 @@ async function createPaymentData(recipientMobile) {
   if (!/^09\d{9}$/.test(mobile))
     throw new Error('شماره موبایل دریافت‌کننده بلیط معتبر نیست')
 
-  const { noLimit, credit, accountCode } = await fetchPaymentAccount()
+  const { noLimit, credit, accountCode, companyId } = await fetchPaymentAccount()
   const base = { totalPrice, payableAmount: totalPrice, travelCardUsed: false,
-    travelCardAmount: 0, travelCardNumber: '', email, mobile, accountCode }
+    travelCardAmount: 0, travelCardNumber: '', email, mobile, accountCode, companyId }
   if (noLimit || credit !== 0) {
     handleResetTravelCard()
     if (noLimit) return { ...base, type: 'agency' }
