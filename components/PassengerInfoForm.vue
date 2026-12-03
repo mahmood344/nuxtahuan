@@ -10,28 +10,6 @@ const isHotelBooking = computed(() =>
 )
 const flightStore = useFlightStore()
 
-const contractCompanyCookie = useCookie('user_data')
-const contractCompanyAccountKey = computed(() => {
-  if (!props.showCompany || !flightStore.isLoggedIn) return ''
-  const raw = flightStore.userData || contractCompanyCookie.value
-  try {
-    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
-    const user = parsed?.data ?? parsed
-    const id = Number(user?.companyId)
-    return Number.isSafeInteger(id) && id > 0 && user?.mobile
-      ? `${user.mobile}:${id}` : ''
-  } catch { return '' }
-})
-watch(contractCompanyAccountKey, key => {
-  if (!props.showCompany) return
-  flightStore.setContractCompanyAccount(key)
-  if (key) flightStore.loadContractCompanies(key)
-}, { immediate: true })
-function onContractCompanyChange(value) {
-  const code = String(value?.code ?? extractValue(value) ?? '')
-  flightStore.selectedContractCompany = flightStore.contractCompanies.find(item => item.code === code) ?? null
-}
-
 moment.loadPersian({
   usePersianDigits: false,
   dialect: 'persian-modern'
@@ -1498,8 +1476,6 @@ defineExpose({
               :error="passenger.errors.passportNumber"
               @update:model-value="onPassportChange(passenger, $event)"
             />
-
-            <div :class="contractCompanyAccountKey && index === 0 ? 'grid min-w-0 grid-cols-1 gap-5 md:grid-cols-[minmax(0,0.65fr)_minmax(0,1.35fr)] md:!flex-[2_1_0%]' : 'contents'">
             <UiBaseAutocomplete
               :model-value="passenger.gender"
               :items="genderOptions"
@@ -1512,26 +1488,7 @@ defineExpose({
               :error="passenger.errors.gender"
               @update:model-value="onGenderChange(passenger, $event)"
             />
-      <div v-if="contractCompanyAccountKey && index === 0" class="min-w-0">
-      <UiBaseAutocomplete
-        :model-value="flightStore.selectedContractCompany?.code ?? ''"
-        :items="flightStore.contractCompanies"
-        item-text="company"
-        item-value="code"
-        label="شرکت"
-        placeholder="نام یا کد شرکت را جستجو کنید"
-        :clearable="true"
-        :rtl="true"
-        :loading="flightStore.contractCompaniesLoading"
-        @focus="flightStore.loadContractCompanies(contractCompanyAccountKey)"
-        @update:model-value="onContractCompanyChange"
-      />
-      <p v-if="flightStore.contractCompaniesError" class="mt-2 text-xs text-red-600">
-        {{ flightStore.contractCompaniesError }}
-        <button type="button" class="underline" @click="flightStore.loadContractCompanies(contractCompanyAccountKey)">تلاش مجدد</button>
-      </p>
-    </div>
-            </div>
+      
 
             
 </div>
