@@ -152,7 +152,7 @@
         <!-- GIF -->
         <img
           src="/imgs/flight/loading.gif"
-          alt="Loading"
+          alt="در حال جستجوی هتل‌ها"
           class="relative z-10 h-[60px] w-[60px] object-contain"
         />
       </div>
