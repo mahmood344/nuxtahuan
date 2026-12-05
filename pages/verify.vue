@@ -4034,6 +4034,32 @@ ${url}
       throw new Error('ارسال پیامک ناموفق بود.')
   }catch(error){console.error('Bus SMS failed:',error)}
 }
+// Credit belongs to the logged-in purchaser, not the SMS recipient or bus operator.
+const busCreditSettlementKey=(contractId:number)=>`nira_bus_credit_${contractId}`
+const busCreditWarning='بلیت اتوبوس صادر شده است، اما کسر اعتبار حساب تأیید نشد. برای پیگیری تسویه با پشتیبانی تماس بگیرید.'
+const settleBusCreditAfterIssue=async(session:PaymentSession,contract:any)=>{
+  if(session.type!=='credit')return
+  const key=busCreditSettlementKey(session.contractId)
+  try{
+    const previous=sessionStorage.getItem(key)
+    if(previous==='SUCCESS')return
+    // Unknown/failed settlement must be reconciled, not automatically retried.
+    if(previous){creditSettlementWarning.value=busCreditWarning;return}
+    if(Number(contract.id)!==Number(session.contractId)||getCreditMobile()!==busText(contract.userName))
+      throw new Error('مالک یا شناسه قرارداد اعتباری معتبر نیست.')
+    const amount=creditContractAmount(contract)
+    if(amount!==Number(session.totalPrice)||amount!==Number(session.payableAmount)||session.travelCardUsed||Number(session.travelCardAmount||0)!==0)
+      throw new Error('مبلغ قرارداد با اطلاعات خرید اعتباری مطابقت ندارد.')
+    sessionStorage.setItem(key,'PENDING')
+    await updateCreditAfterIssue(contract,amount)
+    sessionStorage.setItem(key,'SUCCESS')
+  }catch(error){
+    creditSettlementWarning.value=busCreditWarning
+    console.error('Bus credit settlement needs reconciliation:',error)
+    // A server-side idempotency guarantee is still required across devices/tabs.
+    try{sessionStorage.setItem(key,'UNCONFIRMED')}catch{}
+  }
+}
 const processBusVerify=async(session:PaymentSession)=>{
   let contract=contractData.value
   const r=busReservationOf(session,contract)
@@ -4041,9 +4067,18 @@ const processBusVerify=async(session:PaymentSession)=>{
   const previous=sessionStorage.getItem(key)
   const bankPayment=session.type==='gateway'||session.type==='travelcard-gateway'
   const bankCode=busText(route.query.code)
+  if(Number(contract?.id)!==Number(session.contractId))throw new Error('شناسه قرارداد اتوبوس معتبر نیست.')
   if(previous==='SUCCESS'||(busText(contract.ticketStatus).toLowerCase()==='confirm'&&
     (contract.contractPassengers||[]).every((p:any)=>busText(p.goTicketNumber)))){
+    if(session.type==='credit'&&sessionStorage.getItem(busCreditSettlementKey(session.contractId))!=='SUCCESS')
+      creditSettlementWarning.value=busCreditWarning
     statusStep.value='SUCCESS';return
+  }
+  if(session.type==='credit'){
+    const amount=creditContractAmount(contract)
+    if(getCreditMobile()!==busText(contract.userName)||amount!==Number(session.totalPrice)||
+       amount!==Number(session.payableAmount)||session.travelCardUsed||Number(session.travelCardAmount||0)!==0)
+      throw new Error('اطلاعات خرید اعتباری اتوبوس معتبر نیست.')
   }
   if(previous==='X'||previous==='CANCELED'){
     statusStep.value='BANK_FAILED';throw new Error('رزرو موقت اتوبوس لغو شده است.')
@@ -4125,7 +4160,8 @@ const processBusVerify=async(session:PaymentSession)=>{
   contract=await busSave(contract,'bus-ticketed')
   sessionStorage.setItem(key,'SUCCESS')
   statusStep.value='SUCCESS'
-  // Settlement is not attempted before tickets are issued.
+  // Settlement is not attempted before tickets are issued and the contract is saved.
+  await settleBusCreditAfterIssue(session,contract)
   if((session.type==='travelcard'||session.type==='travelcard-gateway')&&Number(session.travelCardAmount||0)>0){
     const amount=Math.floor(Number(session.travelCardAmount))
     try{
