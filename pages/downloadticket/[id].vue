@@ -58,7 +58,7 @@
   v-if="
     !loading &&
     !errorMessage &&
-    (isHotelBooking ? hotelVoucherRoutes.length > 0 : isBusBooking ? busTickets.length > 0 : tickets.length > 0)
+    (isHotelBooking ? hotelVoucherRoutes.length > 0 : tickets.length > 0)
   "
   class="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm print:hidden"
 >
@@ -98,13 +98,13 @@
 </button>
 
 <button
-  v-else-if="isBusBooking ? busTickets.length > 0 : tickets.length > 0"
+  v-else-if="tickets.length"
   type="button"
-  :disabled="isDownloadingPdf || (isBusBooking && !canDownloadBusTickets)"
+  :disabled="isDownloadingPdf"
   class="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-6 py-3 font-semibold text-white transition hover:bg-blue-800 disabled:opacity-60"
   @click="downloadFlightTicketsPdf"
 >
-  {{ isDownloadingPdf ? 'در حال آماده‌سازی PDF...' : isBusBooking && !canDownloadBusTickets ? 'شماره بلیت تمام مسافران هنوز دریافت نشده است' : 'دانلود PDF بلیت' }}
+  {{ isDownloadingPdf ? 'در حال آماده‌سازی PDF...' : 'دانلود PDF بلیت' }}
 </button>
 
           </div>
@@ -165,11 +165,6 @@
   :route="route"
   :room-index="index"
  />
-</div>
-
-<!-- Nira Bus Tickets -->
-<div v-else-if="isBusBooking && busTickets.length" id="ticket-print-area" class="pdf-only-area">
-  <BusTicketPrintComponent :tickets="busTickets" :contract-id="contractData?.id" />
 </div>
 
 <!-- Flight Tickets -->
@@ -593,13 +588,6 @@ const isDownloadingPdf = ref(false)
 const errorMessage = ref('')
 
 const contractData = ref<any>(null)
-type BusPrintableTicket = { key:string; pnr:string; ticketNo:string; seatNo:string; passengerName:string; originName:string; destinationName:string; departureDate:string; departureTime:string; segment:string; finalDestination:string; companyName:string; sex:string; nationalCode:string; isCancelled:boolean; isIssued:boolean }
-const busTickets=ref<BusPrintableTicket[]>([])
-const canDownloadBusTickets=computed(()=>busTickets.value.length>0&&busTickets.value.every(t=>String(t.ticketNo??'').trim().length>0))
-const isBusBooking=computed(()=>{
- const contract=contractData.value
- return contract?.travelVehicle==='اتوبوس'||(Array.isArray(contract?.contractBuses)&&contract.contractBuses.some((b:any)=>String(b?.providerCode||'').toUpperCase()==='NIRABUS'))
-})
 const isHotelBooking=computed(
  ()=>contractData.value?.hotel===true
 )
@@ -4406,72 +4394,6 @@ const fetchFlightPrintableTickets=async(
   }
 
 }
-// Convert modern CSS OKLCH/OKLAB colors to RGB in the html2canvas clone only.
-// The visible page and its Tailwind styles remain unchanged.
-const normalizePdfCanvasColors = (doc: Document) => {
-  const convert = (input: string): string => input.replace(/oklch\([^()]*\)|oklab\([^()]*\)/gi, (token) => {
-    const isLch = token.toLowerCase().startsWith('oklch(')
-    const body = token.slice(token.indexOf('(') + 1, -1).replace(/,/g, ' ').trim()
-    const [channels, alphaText] = body.split('\/').map(v => v.trim())
-    const values = channels.split(/\s+/).filter(Boolean)
-    if (values.length < 3 || values.some(v => v === 'none')) return token
-    const L = parseFloat(values[0]) / (values[0].endsWith('%') ? 100 : 1)
-    let a: number, b: number
-    if (isLch) {
-      const C = parseFloat(values[1]) / (values[1].endsWith('%') ? 100 : 1)
-      const hue = parseFloat(values[2]) * (values[2].endsWith('turn') ? 2 * Math.PI : values[2].endsWith('rad') ? 1 : values[2].endsWith('grad') ? Math.PI / 200 : Math.PI / 180)
-      a = C * Math.cos(hue); b = C * Math.sin(hue)
-    } else {
-      a = parseFloat(values[1]) / (values[1].endsWith('%') ? 100 : 1)
-      b = parseFloat(values[2]) / (values[2].endsWith('%') ? 100 : 1)
-    }
-    if (![L, a, b].every(Number.isFinite)) return token
-    const l = (L + 0.3963377774*a + 0.2158037573*b)**3
-    const m = (L - 0.1055613458*a - 0.0638541728*b)**3
-    const ss = (L - 0.0894841775*a - 1.291485548*b)**3
-    const gamma = (v: number) => Math.round(Math.min(1, Math.max(0, v <= 0.0031308 ? 12.92*v : 1.055*Math.pow(Math.max(v, 0), 1/2.4)-0.055))*255)
-    const r = gamma(4.0767416621*l - 3.3077115913*m + 0.2309699292*ss)
-    const g = gamma(-1.2684380046*l + 2.6097574011*m - 0.3413193965*ss)
-    const blue = gamma(-0.0041960863*l - 0.7034186147*m + 1.707614701*ss)
-    let alpha = alphaText ? parseFloat(alphaText) : 1
-    if (alphaText?.endsWith('%')) alpha /= 100
-    return `rgba(${r}, ${g}, ${blue}, ${Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1})`
-  })
-
-  const win = doc.defaultView
-  if (!win) return
-  const colorProps = ['color','background-color','border-top-color','border-right-color','border-bottom-color','border-left-color','outline-color','text-decoration-color','column-rule-color','fill','stroke','caret-color','box-shadow','text-shadow','background-image','border-image-source']
-  const nodes = [doc.documentElement, ...Array.from(doc.querySelectorAll('*'))]
-  const pseudoRules: string[] = []
-  let index = 0
-  for (const node of nodes) {
-    if (node.nodeType !== 1) continue
-    const element = node as HTMLElement
-    const computed = win.getComputedStyle(element)
-    for (const prop of colorProps) {
-      const original = computed.getPropertyValue(prop)
-      if (/oklch\(|oklab\(/i.test(original)) element.style.setProperty(prop, convert(original), 'important')
-    }
-    for (const pseudo of ['::before', '::after']) {
-      const style = win.getComputedStyle(element, pseudo)
-      if (!style || style.content === 'none') continue
-      const overrides = colorProps.map(prop => {
-        const value = style.getPropertyValue(prop)
-        return /oklch\(|oklab\(/i.test(value) ? `${prop}:${convert(value)} !important;` : ''
-      }).filter(Boolean)
-      if (!overrides.length) continue
-      const id = `pdf-color-${index++}`
-      element.setAttribute('data-pdf-color', id)
-      pseudoRules.push(`[data-pdf-color="${id}"]${pseudo}{${overrides.join('')}}`)
-    }
-  }
-  if (pseudoRules.length) {
-    const sheet = doc.createElement('style')
-    sheet.textContent = pseudoRules.join('\n')
-    doc.head.appendChild(sheet)
-  }
-}
-
 const downloadHotelVoucherPdf = async () => {
 
   if(typeof window === 'undefined'){
@@ -4534,7 +4456,6 @@ isDownloadingPdf.value = true
           windowHeight:1400,
 
           onclone:(clonedDocument:Document)=>{
-            normalizePdfCanvasColors(clonedDocument)
             const clonedPrintArea =
   clonedDocument.getElementById('ticket-print-area')
 
@@ -5192,7 +5113,6 @@ const partoSessionCookie=
 // }
 const downloadFlightTicketsPdf =
   async () => {
-    if(isBusBooking.value&&!canDownloadBusTickets.value){toast.error('شماره بلیت تمام مسافران هنوز دریافت نشده است.');return}
 
     if(
       typeof window === 'undefined'
@@ -5346,7 +5266,6 @@ isDownloadingPdf.value = true
               windowHeight:1000,
 
              onclone: (clonedDocument: Document) => {
-  normalizePdfCanvasColors(clonedDocument)
 
   const clonedPrintArea =
     clonedDocument.getElementById('ticket-print-area')
@@ -5472,7 +5391,7 @@ isDownloadingPdf.value = true
 
 
       pdf.save(
-        `${isBusBooking.value ? 'bus' : 'flight'}-tickets-${
+        `flight-tickets-${
           contractId ||
           'ahuan'
         }.pdf`
@@ -5499,54 +5418,6 @@ isDownloadingPdf.value = true
   isDownloadingPdf.value = false
 }
   }
-const processBusTickets=async(contract:any)=>{
- const buses=Array.isArray(contract?.contractBuses)?contract.contractBuses:[]
- const passengers=Array.isArray(contract?.contractPassengers)?contract.contractPassengers:[]
- const requests=new Map<string,{origin:string;co:string;pnr:string;bus:any}>()
- for(const bus of buses){
-  if(String(bus?.providerCode||'').toUpperCase()!=='NIRABUS')continue
-  const origin=String(bus?.providerOrigin||'').trim()
-  const co=String(bus?.providerCompanyCode||'').trim()
-  const pnrs=[...new Set([bus?.providerPnr,...passengers.map((p:any)=>p?.goTicketPNR)].map(v=>String(v||'').trim()).filter(Boolean))]
-  for(const pnr of pnrs){
-   if(!origin||!co)continue
-   requests.set(`${origin}|${co}|${pnr}`,{origin,co,pnr,bus})
-  }
- }
- if(!requests.size)throw new Error('اطلاعات PNR، مبدأ یا شرکت اتوبوس در قرارداد کامل نیست.')
- const results:BusPrintableTicket[]=[]
- for(const {origin,co,pnr,bus} of requests.values()){
-  const response=await $fetch<any>('https://api.ahuan.ir/api/nira-bus/pnr-info',{method:'GET',query:{origin,co,pnr}})
-  const info=response?.data??response
-  if(!info||!Array.isArray(info.passengers))throw new Error(`اطلاعات مسافران رزرو ${pnr} از نیرا دریافت نشد.`)
-  const status=String(info.status||'').trim().toUpperCase()
-  const used=new Set<number>()
-  for(const [index,item] of info.passengers.entries()){
-   const seatNo=String(item?.seatNo||'').trim()
-   const contractIndex=passengers.findIndex((p:any,i:number)=>!used.has(i)&&String(p?.goTicketPNR||'').trim()===pnr&&String(p?.goBusSeatNo||'').trim()===seatNo)
-   const passenger=contractIndex>=0?passengers[contractIndex]:null
-   if(contractIndex>=0)used.add(contractIndex)
-   const ticketNo=String(item?.ticketID||'').trim()
-   const isCancelled=status==='CANCELED'||status==='REFUNDED'||String(item?.cancel||'').trim()==='2'||Boolean(String(item?.refundUser||'').trim())
-   results.push({
-    key:`${pnr}-${seatNo}-${index}`,pnr,ticketNo,seatNo,
-    passengerName:String(item?.passengerFullName||`${passenger?.fName||''} ${passenger?.lName||''}`).trim()||'-',
-    originName:String(info.originName||info.origin||origin),
-    destinationName:String(info.destinationName||info.destination||bus?.providerDestination||'-'),
-    departureDate:String(info.departureDate||'-'),departureTime:String(info.departureTime||'-'),
-    segment:String(info.segment||bus?.providerMoveCode||'-'),
-    finalDestination:String(info.serviceFinalDestinationName||info.serviceFinalDestination||'-'),
-    companyName:String(bus?.companyName||bus?.providerCompanyName||co),
-    sex:String(item?.sex??'').trim().toUpperCase(),
-    nationalCode:String(passenger?.codeMelli??passenger?.nationalCode??'').trim(),
-    isCancelled,isIssued:status==='TICKETED'&&!!ticketNo&&!isCancelled
-   })
-  }
- }
- if(!results.length)throw new Error('هیچ مسافری در اطلاعات رزرو نیرا یافت نشد.')
- busTickets.value=results
-}
-
 const initializePage = async () => {
 
   loading.value = true
@@ -5554,7 +5425,6 @@ const initializePage = async () => {
   errorMessage.value = ''
 
   tickets.value = []
-  busTickets.value = []
 
   try {
 
@@ -5571,9 +5441,7 @@ const initializePage = async () => {
   contractId
  )
 
-if(isBusBooking.value){
- await processBusTickets(contractData.value)
-}else if(!isHotelBooking.value){
+if(!isHotelBooking.value){
  await processContractTickets(
   contractData.value
  )
