@@ -420,6 +420,7 @@ import { searchAllBusProviders } from '~/services/searchBuses.js'
 import BusTicketCard from '~/components/BusTicketCard.vue'
 import BookingInfoTable from '~/components/BookingInfoTable.vue'
 import PaymentSummary from '~/components/PaymentSummary.vue'
+import { useFlightStore } from '~/stores/flights'
 
 // برای اتصال به API واقعی، فقط مقدار زیر را false کن.
 
@@ -503,6 +504,7 @@ const toast = useToast()
 const route = useRoute()
 
 const router = useRouter()
+const flightStore = useFlightStore()
 
 const buses = ref([])
 
@@ -690,6 +692,7 @@ async function addBusContract(bus, seats, passengers, contact) {
   }
   const payload = {
     id: 0,
+    ...getBusContractCompanyFields(contact),
     userName: phone,
     email: String(contact.email || '').trim(),
     issueDate: moment().format('YYYY-MM-DD'),
@@ -811,6 +814,55 @@ function getBusUserData() {
   if (typeof data === 'string') { try { data = JSON.parse(data) } catch { data = null } }
   return data?.data?.user || data?.data || data?.user || data || {}
 }
+// شرکت خریدار قرارداد؛ مستقل از شرکت مسافربری نیرا.
+function normalizeBusCompanyId(value) {
+  if (!['number', 'string'].includes(typeof value) || !String(value).trim()) return null
+  const id = Number(value)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
+function getBusLoggedInCompanyId() {
+  return normalizeBusCompanyId(getBusUserData()?.companyId)
+}
+function getBusSelectedContractCompany(contact) {
+  if (getBusLoggedInCompanyId() !== 1 || contact?.buyForOther !== true || contact?.buyForCompany !== true) return null
+  const code = String(contact.accountCode ?? '').trim()
+  const company = flightStore.contractCompanies.find(item => String(item.code).trim() === code)
+  if (!code || !company || !normalizeBusCompanyId(company.companyId)) {
+    throw new Error('اطلاعات شرکت انتخاب‌شده معتبر نیست. لطفاً شرکت را دوباره انتخاب کنید.')
+  }
+  return { companyId: normalizeBusCompanyId(company.companyId), accountCode: code }
+}
+async function fetchBusContractAccount() {
+  const mobile = busLoggedInPhone()
+  let response
+  try {
+    response = await $fetch(`https://api.ahuan.ir/api/Auth/users/${encodeURIComponent(mobile)}`, {
+      method: 'GET', cache: 'no-store', retry: 0
+    })
+  } catch (error) {
+    console.error('Bus account request failed:', error)
+    throw new Error('دریافت اطلاعات حساب کاربری امکان‌پذیر نیست. لطفاً دوباره تلاش کنید.')
+  }
+  const account = response?.data ?? response
+  if (!account || typeof account !== 'object' || Array.isArray(account) || response?.success === false || response?.isSuccess === false) {
+    throw new Error('اطلاعات حساب کاربری معتبر نیست.')
+  }
+  return {
+    accountCode: String(account.accountCode ?? '').trim(),
+    companyId: normalizeBusCompanyId(account.companyId)
+  }
+}
+// در Add فقط اطلاعات انتخاب‌شده یا کوکی؛ در Update اطلاعات تازه حساب نیز لحاظ می‌شود.
+function getBusContractCompanyFields(contact, account = null, previous = null) {
+  const selected = getBusSelectedContractCompany(contact)
+  if (selected) return selected
+  const accountCode = String(account?.accountCode ?? '').trim()
+  const companyId = (accountCode ? normalizeBusCompanyId(account?.companyId) : null) ?? getBusLoggedInCompanyId()
+  return {
+    ...(companyId !== null ? { companyId } : {}),
+    ...(accountCode ? { accountCode } : previous?.accountCode != null ? { accountCode: null } : {})
+  }
+}
 function getBusRecipientMobile(contact) {
   const login = busLoggedInPhone()
   const phone = contact?.buyForOther ? contact?.recipientPhone : login
@@ -838,7 +890,7 @@ function createBusPaymentData(contact) {
     email, mobile
   }
 }
-function buildBusUpdateContractPayload(contract, draft) {
+function buildBusUpdateContractPayload(contract, draft, account) {
   const saved = contract.response?.data || contract.response || {}
   const id = getBusContractId(contract.response)
   const rows = Array.isArray(saved.contractBuses) ? saved.contractBuses : []
@@ -866,13 +918,14 @@ function buildBusUpdateContractPayload(contract, draft) {
   const { contractBuses: _receivedContractBuses, contractBus: _receivedContractBus, ...savedFields } = saved
   return {
     ...contract.payload, ...savedFields, id,
+    ...getBusContractCompanyFields(draft.contact, account, { ...contract.payload, ...savedFields }),
     userName: busLoggedInPhone(),
     email: String(draft.contact?.email || '').trim(),
     contractFlights: [], contractPassengers, contractBus
   }
 }
-async function updateBusContract(contract, draft) {
-  const payload = buildBusUpdateContractPayload(contract, draft)
+async function updateBusContract(contract, draft, account) {
+  const payload = buildBusUpdateContractPayload(contract, draft, account)
   const response = await $fetch('https://api.ahuan.ir/api/Contract/update', {
     method: 'PUT', body: payload, headers: { 'Content-Type': 'application/json' }
   })
@@ -1006,13 +1059,16 @@ async function handleBusPaymentSubmit() {
     if (!draft || !contract?.response || !contract?.payload) throw new Error('قرارداد ثبت‌شده موجود نیست.')
     if (draft.seats.length !== draft.passengers.length) throw new Error('تعداد مسافران و صندلی‌ها برابر نیست.')
     const paymentData = createBusPaymentData(draft.contact)
+    // اطلاعات حساب خریدار قبل از رزرو دریافت می‌شود؛ شماره دریافت‌کننده مبنای حساب نیست.
+    getBusSelectedContractCompany(draft.contact)
+    const account = await fetchBusContractAccount()
     // اگر همین پیش‌نویس قبلاً PNR گرفته، درخواست رزرو تکرار نمی‌شود.
     // در غیر این صورت ابتدا اعتبار کل بلیت‌ها کنترل می‌شود.
     if (!draft.busReservation?.pnr) await ensureNiraBusCredit(draft)
     await reserveNiraBus(draft)
     if (!draft.busReservation?.pnr || draft.busReservation?.confirmed !== true)
       throw new Error('رزرو صندلی در نیرا تأیید نشده است؛ پرداخت واقعی مجاز نیست.')
-    const updated = await updateBusContract(contract, draft)
+    const updated = await updateBusContract(contract, draft, account)
     const session = {
       contractId: updated.contractId, ...paymentData,
       bookingType: 'bus', providerCode: 'NIRABUS',
@@ -1043,7 +1099,7 @@ function updateBusDraftPassengers(passengers) {
 }
 function updateBusDraftContact(contact) {
   if (!busBookingDraft.value || !contact) return
-  busBookingDraft.value = { ...busBookingDraft.value, contact: { ...busBookingDraft.value.contact, ...contact } }
+  busBookingDraft.value = { ...busBookingDraft.value, contact: { ...busBookingDraft.value.contact, ...contact, phone: busLoggedInPhone() } }
 }
 async function handleBusContactSubmit() {
   if (busContactSubmitting.value || busContractSubmitting.value) return
@@ -1106,6 +1162,7 @@ function backToBusPassengerForm() {
 function chooseBus(bus) {
   if (bus?.disabled || useMockBuses) return
   selectedBus.value = bus
+  flightStore.selectedContractCompany = null
   busContractAddResult.value = null
   selectedSeatNumbers.value = []
   resetBusTravelCard()
@@ -1129,6 +1186,7 @@ function updateSelectedSeats(numbers) {
   busFormMessage.value = ''
 }
 function backToBuses() {
+  flightStore.selectedContractCompany = null
   currentStep.value = 0
   selectedBus.value = null
   selectedSeatNumbers.value = []
