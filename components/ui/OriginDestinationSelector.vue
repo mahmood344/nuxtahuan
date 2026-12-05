@@ -81,9 +81,8 @@
             autocomplete="off"
 
             :placeholder="compact ? 'مبدا' : 'مبدا را تایپ کنید'"
-
-            class="mr-2 h-full w-full min-w-0 bg-transparent text-[13px] font-bold text-gray-700 outline-none placeholder:text-gray-400"
-
+            class="mr-2 h-full w-full min-w-0 bg-transparent text-[13px] text-gray-700 outline-none placeholder:text-gray-400"
+            :class="{ 'font-bold': isBus }"
             @focus="openMabda"
 
             @input="onMabdaInput"
@@ -305,9 +304,8 @@
             autocomplete="off"
 
             :placeholder="compact ? 'مقصد' : 'مقصد را تایپ کنید'"
-
-            class="mr-2 h-full w-full min-w-0 bg-transparent text-[13px] font-bold text-gray-700 outline-none placeholder:text-gray-400"
-
+            class="mr-2 h-full w-full min-w-0 bg-transparent text-[13px] text-gray-700 outline-none placeholder:text-gray-400"
+            :class="{ 'font-bold': isBus }"
             @focus="openMaghsad"
 
             @input="onMaghsadInput"

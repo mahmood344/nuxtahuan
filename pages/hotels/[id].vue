@@ -95,33 +95,26 @@ mode="aside"
           <!-- Loading Hotel -->
           <!-- ========================= -->
           <div
-  v-if="loading"
-  dir="rtl"
-  class="fixed inset-0 z-[999] flex items-center justify-center bg-[color:var(--color-gray-800)]/10 backdrop-blur-[3px] transition-all duration-300"
->
-  <div
-    dir="rtl"
-    class="bg-white/95 p-8 rounded-3xl shadow-2xl border border-[var(--color-gray-100)] flex flex-col items-center text-center max-w-sm mx-4"
-  >
-    <div
-      class="animate-spin rounded-full h-14 w-14 border-4 border-[var(--color-primary-light)] border-t-[var(--color-primary)] mb-4"
-    ></div>
-
-    <h4
-      dir="rtl"
-      class="font-bold text-[var(--color-gray-800)] text-base"
-    >
-      در حال دریافت اطلاعات هتل...
-    </h4>
-
-    <!-- <p
-      dir="rtl"
-      class="text-xs text-[var(--color-gray-500)] mt-2 leading-relaxed"
-    >
-      اطلاعات هتل و اتاق‌ها در حال بارگذاری است.
-    </p> -->
-  </div>
-</div>
+            v-if="loading"
+            dir="rtl"
+            class="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/10 backdrop-blur-[3px]"
+          >
+            <div class="flex flex-col items-center rounded-3xl bg-white p-8 shadow-2xl">
+              <div class="relative flex h-24 w-24 items-center justify-center rounded-full bg-[var(--color-primary)]">
+                <!-- دایره چرخان مشابه Flight -->
+                <div class="absolute inset-0 animate-spin rounded-full border-4 border-blue-300 border-t-blue-100"></div>
+                <!-- GIF مشابه Flight -->
+                <img
+                  src="/imgs/flight/loading.gif"
+                  alt="Loading"
+                  class="relative z-10 h-[60px] w-[60px] object-contain"
+                />
+              </div>
+              <h4 class="mt-5 text-base font-bold text-gray-800" dir="rtl">
+                در حال دریافت اطلاعات هتل...
+              </h4>
+            </div>
+          </div>
 
 
           <!-- ========================= -->
@@ -732,6 +725,7 @@ mode="aside"
  <!-- ========================= -->
 
  <PassengerInfoForm
+  :show-company="true"
   ref="passengerFormRef"
  />
 
@@ -777,6 +771,7 @@ mode="aside"
 
  <BookingInfoTable
   mode="passengers"
+  :show-company="true"
   :flight-type="flightType"
   :passengers="bookingData.passengers"
   @update:passengers="bookingData.passengers=$event"
@@ -1452,6 +1447,13 @@ const router=useRouter()
 const flightStore=useFlightStore()
 const toast=useToast()
 
+function resetBookingSelection() {
+  flightStore.cancelAllPendingRequests()
+  flightStore.clearSelectedFlights()
+  hotelStore.clearRooms()
+  flightStore.selectedContractCompany = null
+}
+
 function getErrorMessage(
  error,
  fallback='خطایی رخ داده است'
@@ -1817,6 +1819,9 @@ const hotelMapLink=computed(()=>{
 
 
 const PAYMENT_SESSION_KEY='flight_payment_session'
+
+const DEBUG_STOP_BEFORE_PAYMENT = false
+const debugPaymentEnabled = import.meta.dev && DEBUG_STOP_BEFORE_PAYMENT
 
 const formshaparakRef=ref(null)
 
@@ -2387,8 +2392,13 @@ function buildHotelContractPayload(
 
   customerId:4,
 
+  companyId: getLoggedInCompanyId() === 1 && flightStore.selectedContractCompany
+   ? normalizeCompanyId(flightStore.selectedContractCompany.companyId) ?? getLoggedInCompanyId()
+   : getLoggedInCompanyId(),
+  ...(getLoggedInCompanyId() === 1 && flightStore.selectedContractCompany ? { accountCode: flightStore.selectedContractCompany.code } : {}),
+
   userName:
-   contact.phone,
+   getHotelLoginMobile(),
 
   issueDate:
    new Date()
@@ -2661,7 +2671,8 @@ async function updateHotelContract(payload){
 function buildHotelUpdateContractPayload({
  passengers,
  contact,
- reservationCode=''
+ reservationCode='',
+ userAccountCode=''
 }){
 
  const addPayload=
@@ -3038,6 +3049,11 @@ function buildHotelUpdateContractPayload({
 
   ...addResponse,
 
+  companyId: getLoggedInCompanyId() === 1 && flightStore.selectedContractCompany
+   ? normalizeCompanyId(flightStore.selectedContractCompany.companyId) ?? getLoggedInCompanyId()
+   : getLoggedInCompanyId(),
+  ...(getLoggedInCompanyId() === 1 && flightStore.selectedContractCompany ? { accountCode: flightStore.selectedContractCompany.code } : (userAccountCode ? { accountCode: userAccountCode } : (addPayload?.accountCode != null || addResponse?.accountCode != null ? { accountCode: null } : {}))),
+
   id:
    contractId,
 
@@ -3060,11 +3076,7 @@ function buildHotelUpdateContractPayload({
      ),
 
   userName:
-   String(
-    contact?.phone||
-    contact?.mobile||
-    ''
-   ).trim(),
+   getHotelLoginMobile(),
 
   email:
    String(
@@ -3127,6 +3139,41 @@ function extractHotelContractId(
 
  return contractId
 }
+function getHotelLoginMobile(){
+ const user=getUserData()
+ const raw=String(user?.mobile ?? user?.data?.mobile ?? '')
+ const mobile=raw
+  .replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776))
+  .replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632))
+  .replace(/\D/g,'')
+ if(!/^09\d{9}$/.test(mobile)){
+  throw new Error('شماره موبایل حساب کاربری معتبر نیست')
+ }
+ return mobile
+}
+function getHotelRecipientMobile(contact){
+ const raw=contact?.buyForOther
+  ? contact?.recipientPhone
+  : getHotelLoginMobile()
+ const mobile=String(raw ?? '')
+  .replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776))
+  .replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632))
+  .replace(/\D/g,'')
+ if(!/^09\d{9}$/.test(mobile)){
+  throw new Error('شماره موبایل دریافت‌کننده واچر معتبر نیست')
+ }
+ return mobile
+}
+function normalizeCompanyId(value) {
+ if (typeof value !== 'number' && typeof value !== 'string') return null
+ if (String(value).trim() === '') return null
+ const companyId = Number(value)
+ return Number.isSafeInteger(companyId) && companyId > 0 ? companyId : null
+}
+function getLoggedInCompanyId() {
+ const user = getUserData()
+ return normalizeCompanyId(user?.companyId ?? user?.data?.companyId)
+}
 function getUserData(){
 
  const userCookie=
@@ -3177,9 +3224,7 @@ async function handleHotelSearch(data){
     newCheckOut === checkOut.value
 
 
-  hotelStore.clearRooms()
-
-  flightStore.setCurrentStep(0)
+  resetBookingSelection()
 
   await nextTick()
 
@@ -3194,9 +3239,7 @@ async function handleHotelSearch(data){
 }
 function handleEditHotelRoom(){
 
- hotelStore.clearRooms()
-
- flightStore.setCurrentStep(0)
+ resetBookingSelection()
 
 
  nextTick(()=>{
@@ -3209,261 +3252,49 @@ function handleEditHotelRoom(){
  })
 
 }
-function createHotelPaymentData(){
-
- const totalPrice =
-  Number(hotelFinalPrice.value || 0)
-
- if(
-  !Number.isFinite(totalPrice) ||
-  totalPrice <= 0
- ){
-  throw new Error(
-   'مبلغ کل قرارداد معتبر نیست'
-  )
+async function fetchPaymentAccount(){
+ const mobile=getHotelLoginMobile()
+ let response
+ try{
+  response=await $fetch(`https://api.ahuan.ir/api/Auth/users/${encodeURIComponent(mobile)}`,{
+   method:'GET',cache:'no-store',retry:0
+  })
+ }catch(error){
+  console.error('Payment account request failed:',error)
+  throw new Error('دریافت اطلاعات حساب امکان‌پذیر نیست. لطفاً دوباره تلاش کنید.')
  }
-
-
- const email = String(
-  bookingData.value?.contact?.email ||
-  ''
- ).trim()
-
-
- const mobile = String(
-  bookingData.value?.contact?.mobile ||
-  bookingData.value?.contact?.phone ||
-  ''
- ).trim()
-
-
- /* =========================
-    اطلاعات کاربر
- ========================= */
-
- const userData =
-  getUserData()
-
-
- /* =========================
-    Role
- ========================= */
-
- const roles =
-  Array.isArray(userData?.roles)
-   ? userData.roles.map(role =>
-      String(role || '')
-       .trim()
-       .toLowerCase()
-     )
-   : []
-
-
- const isAdmin =
-  roles.includes('admin')
-
-
- const isHotel =
-  roles.includes('hotel')
-
-
- /* =========================
-    اعتبار کاربر
- ========================= */
-
- const hasNoLimit =
-  userData?.noLimit === true
-
-
- const userCredit =
-  Number(userData?.credit || 0)
-
-
- const hasEnoughCredit =
-  userData?.hasCredit === true &&
-  Number.isFinite(userCredit) &&
-  userCredit >= totalPrice
-
-
- /* =========================
-    پرداخت اعتباری / آژانسی
- ========================= */
-
- const isAgency =
-  isAdmin ||
-  isHotel ||
-  hasNoLimit ||
-  hasEnoughCredit
-
-
-//  console.log(
-//   'HOTEL PAYMENT ACCESS',
-//   {
-//    roles,
-//    isAdmin,
-//    isHotel,
-//    hasNoLimit,
-//    userCredit,
-//    totalPrice,
-//    hasEnoughCredit,
-//    isAgency
-//   }
-//  )
-
-
- /* =========================
-    سفرکارت
- ========================= */
-
- const travelCardUsed =
-  travelCardApplied.value === true
-
-
- const travelCardNumber =
-  travelCardUsed
-   ? String(
-      appliedTravelCardNumber.value ||
-      ''
-     ).trim()
-   : ''
-
-
- const availableCredit =
-  Math.max(
-   Number(
-    travelCardCredit.value || 0
-   ),
-   0
-  )
-
-
- const travelCardAmount =
-  travelCardUsed
-   ? Math.min(
-      availableCredit,
-      totalPrice
-     )
-   : 0
-
-
- const gatewayAmount =
-  Math.max(
-   totalPrice - travelCardAmount,
-   0
-  )
-
-
- /* =========================
-    Agency
- ========================= */
-
- if(isAgency){
-
-  return{
-   type: 'agency',
-
-   totalPrice,
-
-   payableAmount:
-    totalPrice,
-
-   travelCardUsed: false,
-
-   travelCardAmount: 0,
-
-   travelCardNumber: '',
-
-   email,
-
-   mobile
-  }
+ const noLimit=response?.data?.noLimit ?? response?.noLimit
+ const rawCredit=response?.data?.credit ?? response?.credit
+ if(typeof noLimit!=='boolean'||!['number','string'].includes(typeof rawCredit)||
+  String(rawCredit).trim()===''||!Number.isFinite(Number(rawCredit))){
+  throw new Error('اطلاعات اعتبار حساب از سرور به‌درستی دریافت نشد.')
  }
-
-
- /* =========================
-    پرداخت کامل سفرکارت
- ========================= */
-
- if(
-  travelCardUsed &&
-  travelCardAmount >= totalPrice
- ){
-
-  return{
-   type: 'travelcard',
-
-   totalPrice,
-
-   payableAmount:
-    totalPrice,
-
-   travelCardUsed: true,
-
-   travelCardAmount:
-    totalPrice,
-
-   travelCardNumber,
-
-   email,
-
-   mobile
-  }
+ const credit=Number(rawCredit)
+ if(noLimit||credit!==0) handleResetTravelCard()
+ return {noLimit,credit,accountCode:String(response?.data?.accountCode ?? response?.accountCode ?? '').trim()}
+}
+async function createHotelPaymentData(){
+ const {noLimit,credit,accountCode}=await fetchPaymentAccount()
+ const totalPrice=Number(hotelFinalPrice.value||0)
+ if(!Number.isFinite(totalPrice)||totalPrice<=0) throw new Error('مبلغ کل قرارداد معتبر نیست')
+ const email=String(bookingData.value?.contact?.email||'').trim()
+ const mobile=getHotelRecipientMobile(bookingData.value?.contact||{})
+ const base={totalPrice,payableAmount:totalPrice,travelCardUsed:false,travelCardAmount:0,travelCardNumber:'',email,mobile,accountCode}
+ if(noLimit) return {...base,type:'agency'}
+ if(credit!==0){
+  if(credit>=totalPrice) return {...base,type:'credit'}
+  throw new Error('امکان خرید وجود ندارد. لطفاً با پشتیبانی تماس بگیرید.')
  }
-
-
- /* =========================
-    سفرکارت + بانک
- ========================= */
-
- if(
-  travelCardUsed &&
-  travelCardAmount > 0 &&
-  gatewayAmount > 0
- ){
-
-  return{
-   type: 'travelcard-gateway',
-
-   totalPrice,
-
-   payableAmount:
-    gatewayAmount,
-
-   travelCardUsed: true,
-
-   travelCardAmount,
-
-   travelCardNumber,
-
-   email,
-
-   mobile
-  }
+ const cardCredit=Number(travelCardCredit.value)
+ const cardNumber=String(appliedTravelCardNumber.value||'').trim()
+ if(travelCardApplied.value&&cardNumber&&Number.isFinite(cardCredit)&&cardCredit>0){
+  const travelCardAmount=Math.min(cardCredit,totalPrice)
+  const full=travelCardAmount>=totalPrice
+  return {...base,type:full?'travelcard':'travelcard-gateway',
+   payableAmount:full?totalPrice:totalPrice-travelCardAmount,
+   travelCardUsed:true,travelCardAmount,travelCardNumber:cardNumber}
  }
-
-
- /* =========================
-    پرداخت بانکی
- ========================= */
-
- return{
-  type: 'gateway',
-
-  totalPrice,
-
-  payableAmount:
-   totalPrice,
-
-  travelCardUsed: false,
-
-  travelCardAmount: 0,
-
-  travelCardNumber: '',
-
-  email,
-
-  mobile
- }
+ return {...base,type:'gateway'}
 }
 function saveHotelPaymentSession({
  contractId,
@@ -3719,6 +3550,7 @@ async function continueHotelPayment(
 
  switch(paymentSession.type){
 
+  case'credit':
   case'agency':
 
    await router.push({
@@ -4271,11 +4103,7 @@ function buildSnappTripBookingPayload(){
   note:'',
 
   phone:
-   String(
-    contact?.mobile||
-    contact?.phone||
-    ''
-   ).trim(),
+   getHotelRecipientMobile(contact),
 
   rooms:
    buildSnappTripBookingRooms(
@@ -4392,7 +4220,7 @@ function extractSnappTripReservationCode(
 
 async function handleFinalPayment(){
 
- if(paymentLoading.value)
+ if(paymentLoading.value||travelCardLoading.value)
   return
 
  try{
@@ -4404,6 +4232,9 @@ async function handleFinalPayment(){
    throw new Error(
     'اطلاعات قرارداد موجود نیست.'
    )
+
+  // اعتبار حساب قبل از رزرو تامین‌کننده بررسی می‌شود.
+  const initialPaymentData = await createHotelPaymentData()
 
   let providerResult=null
   let reservationCode=''
@@ -4488,7 +4319,8 @@ async function handleFinalPayment(){
     contact:
      bookingData.value.contact,
 
-    reservationCode
+    reservationCode,
+    userAccountCode: initialPaymentData.accountCode
 
    })
 
@@ -4508,14 +4340,15 @@ async function handleFinalPayment(){
    )
 
   /*
-   * منطق قبلی نوع پرداخت دست‌نخورده است:
+   * استعلام مجدد اعتبار و تعیین نوع پرداخت:
+   * credit
    * agency
    * travelcard
    * travelcard-gateway
    * gateway
    */
   const paymentData=
-   createHotelPaymentData()
+   await createHotelPaymentData()
 
   /*
    * اطلاعات در همان flight_payment_session ذخیره می‌شود
@@ -4541,9 +4374,14 @@ async function handleFinalPayment(){
 
   /*
    * ادامه Flow قبلی:
-   * agency/travelcard -> /verify
+   * agency/credit/travelcard -> /verify
    * gateway/travelcard-gateway -> Bank -> /verify
    */
+  if (debugPaymentEnabled) {
+   console.info('DEBUG: Hotel payment stopped before redirect.')
+   return
+  }
+
   await continueHotelPayment(
    paymentSession
   )
@@ -4652,6 +4490,8 @@ const handleResetTravelCard=()=>{
 
 const handleApplyTravelCard=async(cardNumber)=>{
 
+ if(paymentLoading.value||travelCardLoading.value) return
+
  try{
 
   travelCardLoading.value=true
@@ -4668,6 +4508,12 @@ const handleApplyTravelCard=async(cardNumber)=>{
   if(!normalizedCardNumber)
    return
 
+  const {noLimit,credit}=await fetchPaymentAccount()
+  if(noLimit||credit!==0){
+   travelCardError.value='امکان استفاده از سفر کارت برای حساب کاربری شما وجود ندارد.'
+   return
+  }
+
   const response=
    await $fetch(
     `https://api.ahuan.ir/api/SafarCard/${encodeURIComponent(normalizedCardNumber)}`
@@ -4675,7 +4521,8 @@ const handleApplyTravelCard=async(cardNumber)=>{
 
   if(
    response &&
-   response.credit!==undefined
+   response.credit!==undefined && response.credit!==null &&
+   String(response.credit).trim()!=='' && Number.isFinite(Number(response.credit)) && Number(response.credit)>=0
   ){
 
    travelCardData.value=response
@@ -4718,7 +4565,7 @@ const handleApplyTravelCard=async(cardNumber)=>{
   }
   else{
    travelCardError.value=
-    'چنین شماره کارتی یافت نشد.'
+    error?.message||'چنین شماره کارتی یافت نشد.'
   }
 
   console.error(
@@ -7101,12 +6948,8 @@ watch(
       )
 
 
-    if(searchChanged){
-
-      hotelStore.clearRooms()
-
-      flightStore.setCurrentStep(0)
-
+    if (!hasPreviousSearch || searchChanged) {
+      resetBookingSelection()
     }
 
 

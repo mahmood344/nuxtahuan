@@ -197,6 +197,7 @@
           <thead>
             <tr class="text-right text-sm text-gray-500">
               <th class="px-3 py-2 text-start">شماره موبایل</th>
+              <th v-if="isCompanyContact" class="px-3 py-2 text-center">شرکت</th>
               <th class="px-3 py-2 text-center">ایمیل</th>
               <th class="px-3 py-2 text-end">عملیات</th>
             </tr>
@@ -204,6 +205,7 @@
           <tbody>
             <tr class="bg-gray-50 text-sm text-gray-800">
               <td class="rounded-r-2xl px-3 py-3 text-end" dir="ltr">{{ displayedContactPhone || '-' }}</td>
+              <td v-if="isCompanyContact" class="px-3 py-3 text-center">{{ displayedCompany }}</td>
               <td class="px-3 py-3 text-center" dir="ltr">{{ contact.email || '-' }}</td>
               <td class="rounded-l-2xl px-3 py-3 text-end">
                 <button
@@ -224,6 +226,7 @@
           <div class="text-center text-gray-500">شماره موبایل</div>
           <div class="text-center" dir="ltr">{{ displayedContactPhone || '-' }}</div>
         </div>
+        <div v-if="isCompanyContact" class="grid grid-cols-2 items-center px-3 py-3"><div class="text-center text-gray-500">شرکت</div><div class="text-center">{{ displayedCompany }}</div></div>
         <div class="grid grid-cols-2 items-center px-3 py-3">
           <div class="text-center text-gray-500">ایمیل</div>
           <div class="text-center" dir="ltr">{{ contact.email || '-' }}</div>
@@ -301,6 +304,7 @@
                   {{ passengerErrors.nationality }}
                 </p>
               </div>
+              <div :class="isBusBooking ? 'contents' : 'col-span-full flex min-w-0 flex-col gap-5 md:flex-row md:items-start [&>*]:min-w-0 [&>*]:md:flex-1'">
 <div
   v-if="
     props.flightType==='international'&&
@@ -370,6 +374,7 @@
                 <p v-if="passengerErrors.gender" class="mt-1 text-xs text-red-500">
                   {{ passengerErrors.gender }}
                 </p>
+              </div>
               </div>
               <div class="space-y-1 text-right" :class="isBusBooking ? 'md:col-span-2' : 'md:col-span-3'">
                 <div class="mb-3 pr-1 text-xs text-gray-400">تاریخ تولد</div>
@@ -587,6 +592,15 @@
                   {{ contactErrors.email }}
                 </p>
               </div>
+              <div v-if="isCompanyContact">
+                <UiBaseAutocomplete
+                  :model-value="draftContractCompanyCode" :items="flightStore.contractCompanies"
+                  item-text="company" item-value="code" label="شرکت (اختیاری)" placeholder="نام یا کد شرکت را جستجو کنید"
+                  :rtl="true" clearable :loading="flightStore.contractCompaniesLoading"
+                  @focus="loadCompanies" @update:model-value="onContractCompanyChange" />
+                <p v-if="contactErrors.company" class="mt-1 text-xs text-red-500">{{ contactErrors.company }}</p>
+                <p v-if="flightStore.contractCompaniesError" class="text-xs text-red-500">{{ flightStore.contractCompaniesError }} <button type="button" @click="loadCompanies">تلاش مجدد</button></p>
+              </div>
             </div>
             <div class="mt-5 flex justify-end gap-2">
               <button
@@ -613,7 +627,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import {useFlightStore} from '~/stores/flights'
-import { useRoute } from '#app'
+import { useRoute, useCookie } from '#app'
 const flightStore=
   useFlightStore()
 const emit = defineEmits(['update:passengers', 'update:contact'])
@@ -649,6 +663,7 @@ const countriesLoading=
 }
 const props = defineProps({
   isBusBooking: { type: Boolean, default: false },
+  showCompany: { type: Boolean, default: false },
   mode: {
     type: String,
     required: true,
@@ -674,6 +689,28 @@ const props = defineProps({
   },
 })
 const isBusBooking = computed(() => props.isBusBooking)
+const contractCompanyCookie = useCookie('user_data')
+const contractCompanyAccountKey = computed(() => {
+  try {
+    const raw = contractCompanyCookie.value
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    const user = parsed?.data ?? parsed
+    return Number(user?.companyId) === 1 && user?.mobile ? `${user.mobile}:1` : ''
+  } catch { return '' }
+})
+const isCompanyContact = computed(() => !!contractCompanyAccountKey.value && props.contact?.buyForOther === true)
+const draftContractCompanyCode = ref('')
+function loadCompanies() {
+  const key = contractCompanyAccountKey.value
+  if (!key) return
+  flightStore.setContractCompanyAccount(key)
+  return flightStore.loadContractCompanies(key)
+}
+function onContractCompanyChange(value) {
+  draftContractCompanyCode.value = String(value?.code ?? extractValue(value) ?? '')
+  contactErrors.company = ''
+}
+const displayedCompany = computed(() => flightStore.selectedContractCompany?.company || props.contact?.companyName || '-')
 const genderOptions = [
   { label: 'آقا', value: 'male' },
   { label: 'خانم', value: 'female' },
@@ -767,6 +804,7 @@ const passengerErrors = reactive({
   birthDate:''
 })
 const contactErrors = reactive({
+  company: '',
   phone: '',
   email: '',
 })
@@ -1086,6 +1124,7 @@ function resetPassengerErrors() {
   passengerErrors.passportIssueDate=''
 }
 function resetContactErrors() {
+  contactErrors.company = ''
   contactErrors.phone = ''
   contactErrors.email = ''
 }
@@ -1180,6 +1219,8 @@ passengerForm.passportExpDate=normalizePassportDate(item?.passportExpDate)
 }
 function openContactEdit() {
   resetContactErrors()
+  if (isCompanyContact.value) loadCompanies()
+  draftContractCompanyCode.value = isCompanyContact.value ? String(flightStore.selectedContractCompany?.code ?? props.contact?.accountCode ?? '') : ''
   contactForm.phone = displayedContactPhone.value
   contactForm.email = props.contact?.email || ''
   isContactModalOpen.value = true
@@ -1429,8 +1470,17 @@ function submitContactEdit() {
   if (!validateContactForm()) return
   const ownerPhone = props.contact?.phone || ''
   const recipientPhone = onlyNumbers(contactForm.phone)
+  const buyForCompany = isCompanyContact.value && !!draftContractCompanyCode.value
+  if (buyForCompany && !flightStore.contractCompanies.some(item => String(item.code) === draftContractCompanyCode.value)) {
+    contactErrors.company = 'لطفاً شرکت را از فهرست انتخاب کنید یا منتظر دریافت فهرست بمانید.'
+    return
+  }
+  if (contractCompanyAccountKey.value) flightStore.selectedContractCompany = buyForCompany ? flightStore.contractCompanies.find(item => String(item.code) === draftContractCompanyCode.value) ?? null : null
   emit('update:contact', {
     ...props.contact,
+    buyForCompany: buyForCompany,
+    companyName: buyForCompany ? flightStore.selectedContractCompany?.company ?? '' : '',
+    accountCode: buyForCompany ? flightStore.selectedContractCompany?.code ?? null : null,
     phone: ownerPhone,
     email: normalizeSpaces(contactForm.email),
     buyForOther: props.contact?.buyForOther === true,

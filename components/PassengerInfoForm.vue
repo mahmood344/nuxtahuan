@@ -6,7 +6,8 @@ import { useFlightStore } from '~/stores/flights'
 const props = defineProps({
   // در صفحات پرواز و هتل null است و رفتار قبلی بدون تغییر می‌ماند.
   // در صفحه اتوبوس، شماره صندلی‌های انتخاب‌شده مستقیماً به فرم منتقل می‌شود.
-  seatNumbers: { type: Array, default: null }
+  seatNumbers: { type: Array, default: null },
+  showCompany: { type: Boolean, default: false }
 })
 const isBusBooking = computed(() => Array.isArray(props.seatNumbers))
 const busSeatNumbers = computed(() =>
@@ -19,6 +20,7 @@ const isHotelBooking = computed(() =>
   route.path.startsWith('/hotels')
 )
 const flightStore = useFlightStore()
+
 moment.loadPersian({
   usePersianDigits: false,
   dialect: 'persian-modern'
@@ -1489,6 +1491,7 @@ defineExpose({
               :error="passenger.errors.nationality"
               @update:model-value="onNationalityChange(passenger, $event)"
             />
+<div class="col-span-full flex min-w-0 flex-col gap-5 md:flex-row md:items-start [&>*]:min-w-0 [&>*]:md:flex-1">
 <UiBaseAutocomplete
   v-if="
     isInternationalFlight&&
@@ -1531,7 +1534,6 @@ defineExpose({
               :error="passenger.errors.passportNumber"
               @update:model-value="onPassportChange(passenger, $event)"
             />
-
             <UiBaseAutocomplete
               :model-value="passenger.gender"
               :items="genderOptions"
@@ -1544,6 +1546,10 @@ defineExpose({
               :error="passenger.errors.gender"
               @update:model-value="onGenderChange(passenger, $event)"
             />
+      
+
+            
+</div>
 
             <div class="space-y-1 text-right" :class="isBusBooking ? 'md:col-span-2' : 'md:col-span-3'">
               <div class="mb-3 pr-1 text-xs text-gray-400">
