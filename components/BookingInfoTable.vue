@@ -24,7 +24,6 @@
 
             <tr class="text-right text-sm text-gray-500">
 
-              <th v-if="props.isBusBooking" class="px-3 py-2 text-center">صندلی</th>
               <th class="px-3 py-2 text-center">نام</th>
 
               <th class="px-3 py-2 text-center">نام خانوادگی</th>
@@ -83,7 +82,6 @@
 
             >
 
-              <td v-if="props.isBusBooking" class="px-3 py-3 text-center">{{ passenger.seatNo || '-' }}</td>
               <td class="rounded-r-2xl px-3 py-3 text-center">{{ passenger.firstName || '-' }}</td>
 
               <td class="px-3 py-3 text-center">{{ passenger.lastName || '-' }}</td>
@@ -210,10 +208,6 @@
 
         >
 
-          <div v-if="props.isBusBooking" class="grid grid-cols-2 items-center px-3 py-3">
-            <div class="text-center text-gray-500">صندلی</div>
-            <div class="text-center">{{ passenger.seatNo || '-' }}</div>
-          </div>
           <div class="grid grid-cols-2 items-center px-3 py-3">
 
             <div class="text-center text-gray-500">نام</div>
@@ -630,7 +624,7 @@
 
                   :model-value="passengerForm.nationality"
 
-                  :items="props.isBusBooking ? nationalityOptions.filter(item => item.value === 'IR') : nationalityOptions"
+                  :items="nationalityOptions"
 
                   item-text="label"
 
@@ -1404,7 +1398,6 @@ const countriesLoading=
 
 const props = defineProps({
   showCompany: { type: Boolean, default: false },
-  isBusBooking: { type: Boolean, default: false },
 
   mode: {
 
@@ -1702,7 +1695,7 @@ const hasPassportNumberColumn = computed(() =>
 
 const passengerColumnCount = computed(() => {
 
-  let count = 6 + (props.isBusBooking ? 1 : 0)
+  let count = 6
 
   if (hasNationalCodeColumn.value) count += 1
 
@@ -1814,12 +1807,12 @@ function onlyLatin(value) {
 
 
 
-// Hotel and bus: Persian and English letters. Flight: Latin letters only.
+// Hotel: Persian and English letters. Flight: Latin letters only.
 const HOTEL_NAME_CHARS = /[^A-Za-z\u0621-\u063A\u0641-\u064A\u067E\u0686\u0698\u06AF\u06A9\u06CC\u200C\s]/g
 const HOTEL_NAME_PATTERN = /^[A-Za-z\u0621-\u063A\u0641-\u064A\u067E\u0686\u0698\u06AF\u06A9\u06CC]+(?:[\s\u200C]+[A-Za-z\u0621-\u063A\u0641-\u064A\u067E\u0686\u0698\u06AF\u06A9\u06CC]+)*$/
 
 function normalizePassengerName(value) {
-  if (!isHotelBooking.value && !props.isBusBooking) return onlyLatin(value)
+  if (!isHotelBooking.value) return onlyLatin(value)
   return String(value ?? '')
     .replace(HOTEL_NAME_CHARS, '')
     .replace(/\s+/g, ' ')
@@ -1828,7 +1821,7 @@ function normalizePassengerName(value) {
 
 function isValidPassengerName(value) {
   const name = normalizeSpaces(value)
-  return (isHotelBooking.value || props.isBusBooking)
+  return isHotelBooking.value
     ? HOTEL_NAME_PATTERN.test(name)
     : /^[A-Za-z]+(?:\s+[A-Za-z]+)*$/.test(name)
 }
@@ -2748,14 +2741,14 @@ function validatePassengerForm() {
 
 
   if (normalizeSpaces(passengerForm.firstName) && !isValidPassengerName(passengerForm.firstName)) {
-    passengerErrors.firstName = (isHotelBooking.value || props.isBusBooking)
+    passengerErrors.firstName = isHotelBooking.value
       ? 'نام باید با حروف فارسی یا انگلیسی وارد شود'
       : 'نام باید با حروف لاتین وارد شود'
     isValid = false
   }
 
   if (normalizeSpaces(passengerForm.lastName) && !isValidPassengerName(passengerForm.lastName)) {
-    passengerErrors.lastName = (isHotelBooking.value || props.isBusBooking)
+    passengerErrors.lastName = isHotelBooking.value
       ? 'نام خانوادگی باید با حروف فارسی یا انگلیسی وارد شود'
       : 'نام خانوادگی باید با حروف لاتین وارد شود'
     isValid = false
@@ -2767,9 +2760,6 @@ function validatePassengerForm() {
 
     isValid = false
 
-  } else if (props.isBusBooking && passengerForm.nationality !== 'IR') {
-    passengerErrors.nationality = 'در ساختار فعلی رزرو اتوبوس، کد ملی ایرانی لازم است'
-    isValid = false
   }
 
 

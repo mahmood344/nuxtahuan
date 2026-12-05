@@ -25,7 +25,7 @@ watch(user, value => { phone.value = toEnglishDigits(value?.mobile).trim().repla
 watch(accountKey, key => { flightStore.setContractCompanyAccount(key); buyForOther.value = false; otherPhone.value = ''; flightStore.selectedContractCompany = null }, { immediate: true })
 function loadCompanies() { if (!accountKey.value) return; flightStore.setContractCompanyAccount(accountKey.value); return flightStore.loadContractCompanies(accountKey.value) }
 watch(buyForOther, enabled => { errors.value.company = ''; errors.value.otherPhone = ''; if (enabled && isCompanyAccount.value) loadCompanies(); else flightStore.selectedContractCompany = null })
-function onCompanyChange(value) { const code = String(value?.code ?? extractValue(value)); flightStore.selectedContractCompany = flightStore.contractCompanies.find(item => String(item.code) === code) ?? null; errors.value.company = '' }
+function onCompanyChange(value) { const code = String(value?.code ?? extractValue(value)); flightStore.selectedContractCompany = flightStore.contractCompanies.find(item => item.code === code) ?? null; errors.value.company = '' }
 const displayedPhone = computed(() => buyForOther.value ? otherPhone.value : phone.value)
 function onDisplayedPhoneChange(value) { if (!buyForOther.value) return; otherPhone.value = toEnglishDigits(extractValue(value)).replace(/\D/g,'').slice(0,11); errors.value.otherPhone = '' }
 function onEmailChange(value) { email.value = String(extractValue(value)); errors.value.email = '' }
@@ -46,30 +46,151 @@ function onSubmit() { emit('submit') }
 defineExpose({ validateAll, getData })
 </script>
 <template>
-  <section dir="rtl" class="rounded-[24px] border border-gray-100 bg-white p-6 shadow-sm">
+  <section
+    dir="rtl"
+    class="rounded-[24px] border border-gray-100 bg-white p-6 shadow-sm"
+  >
+    <!-- عنوان و توضیحات -->
     <div class="mb-6">
-      <h2 class="text-lg font-bold text-gray-800">اطلاعات تماس</h2>
+      <h2 class="text-lg font-bold text-gray-800">
+        اطلاعات تماس
+      </h2>
+
       <div class="mt-3 flex items-start gap-2 text-sm text-gray-600">
-        <i class="bi bi-info-circle mt-0.5 text-lg text-gray-800"></i><p>{{ contactDescription }}</p>
+        <i class="bi bi-info-circle mt-0.5 text-lg text-gray-800"></i>
+
+        <p>{{ contactDescription }}</p>
       </div>
-      <div class="mt-4"><UiBaseCheckbox v-model="buyForOther" :label="isCompanyAccount ? (isHotelBooking ? 'رزرو هتل برای شخص یا شرکت دیگر' : 'خرید بلیط برای شخص یا شرکت دیگر') : isHotelBooking ? 'دریافت واچر برای شخص دیگر' : 'گرفتن بلیط برای شخص دیگر'" /></div>
+
+      <div class="mt-4">
+        <UiBaseCheckbox
+          v-model="buyForOther"
+          :label="
+            isCompanyAccount
+              ? (
+                  isHotelBooking
+                    ? 'رزرو هتل برای شخص یا شرکت دیگر'
+                    : 'خرید بلیط برای شخص یا شرکت دیگر'
+                )
+              : (
+                  isHotelBooking
+                    ? 'دریافت واچر برای شخص دیگر'
+                    : 'گرفتن بلیط برای شخص دیگر'
+                )
+          "
+        />
+      </div>
     </div>
-    <div class="grid grid-cols-1 items-start gap-4"
-      :class="buyingForCompany
-        ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.6fr)_auto]'
-        : 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]'">
+
+    <!-- فرم اطلاعات تماس -->
+    <div
+      class="grid grid-cols-1 items-start gap-4"
+      :class="
+        buyingForCompany
+          ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.6fr)_auto]'
+          : 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]'
+      "
+    >
+      <!-- شماره موبایل -->
       <div class="min-w-0">
-        <UiBaseInput :model-value="displayedPhone" :label="buyForOther ? 'شماره موبایل شخص دیگر' : 'شماره موبایل'" placeholder="09xxxxxxxxx" :rtl="true" :disabled="!buyForOther" :error="buyForOther ? errors.otherPhone : errors.phone" @update:model-value="onDisplayedPhoneChange" />
+        <UiBaseInput
+          :model-value="displayedPhone"
+          :label="
+            buyForOther
+              ? 'شماره موبایل شخص دیگر'
+              : 'شماره موبایل'
+          "
+          placeholder="09xxxxxxxxx"
+          :rtl="true"
+          :disabled="!buyForOther"
+          :error="
+            buyForOther
+              ? errors.otherPhone
+              : errors.phone
+          "
+          @update:model-value="onDisplayedPhoneChange"
+        />
       </div>
+
+      <!-- ایمیل -->
       <div class="min-w-0">
-        <UiBaseInput :model-value="email" label="ایمیل" placeholder="ایمیل" :rtl="true" :error="errors.email" @update:model-value="onEmailChange" />
+        <UiBaseInput
+          :model-value="email"
+          label="ایمیل"
+          placeholder="ایمیل"
+          :rtl="true"
+          :error="errors.email"
+          @update:model-value="onEmailChange"
+        />
       </div>
-      <div v-if="buyingForCompany" class="min-w-0">
-        <UiBaseAutocomplete :model-value="flightStore.selectedContractCompany?.code ?? ''" :items="flightStore.contractCompanies" item-text="company" item-value="code" label="شرکت (اختیاری)" placeholder="نام یا کد شرکت" :rtl="true" clearable :loading="flightStore.contractCompaniesLoading" @focus="loadCompanies" @update:model-value="onCompanyChange" />
-        <p v-if="errors.company" class="mt-1 text-xs text-red-500">{{ errors.company }}</p>
-        <p v-if="flightStore.contractCompaniesError" class="mt-1 text-xs text-red-500">{{ flightStore.contractCompaniesError }} <button type="button" class="underline" @click="loadCompanies">تلاش مجدد</button></p>
+
+      <!-- انتخاب شرکت -->
+      <div
+        v-if="buyingForCompany"
+        class="min-w-0"
+      >
+        <UiBaseAutocomplete
+          :model-value="
+            flightStore.selectedContractCompany?.code ?? ''
+          "
+          :items="flightStore.contractCompanies"
+          item-text="company"
+          item-value="code"
+          label="شرکت (اختیاری)"
+          placeholder="نام یا کد شرکت"
+          :rtl="true"
+          clearable
+          :loading="flightStore.contractCompaniesLoading"
+          @update:model-value="onCompanyChange"
+        />
+
+        <p
+          v-if="errors.company"
+          class="mt-1 text-xs text-red-500"
+        >
+          {{ errors.company }}
+        </p>
+
+        <p
+          v-if="flightStore.contractCompaniesError"
+          class="mt-1 text-xs text-red-500"
+        >
+          {{ flightStore.contractCompaniesError }}
+
+          <button
+            type="button"
+            class="underline"
+            @click="loadCompanies"
+          >
+            تلاش مجدد
+          </button>
+        </p>
       </div>
-      <div class="w-full lg:w-auto lg:pt-[3px]"><UiBaseButton :label="props.loading ? 'در حال دریافت قیمت نهایی...' : 'ادامه فرایند خرید'" variant="solid" color="primary" :disabled="props.loading" class="h-12 w-full px-6 text-sm font-bold !rounded-3xl whitespace-nowrap lg:w-auto" @click="onSubmit" /></div>
+
+      <!-- دکمه ادامه فرایند خرید -->
+      <div class="w-full lg:w-auto lg:pt-[3px]">
+        <UiBaseButton
+          :label="
+            props.loading
+              ? 'در حال دریافت قیمت نهایی...'
+              : 'ادامه فرایند خرید'
+          "
+          variant="solid"
+          color="primary"
+          :disabled="props.loading"
+          class="
+            h-12
+            w-full
+            whitespace-nowrap
+            !rounded-3xl
+            px-6
+            text-sm
+            font-bold
+            lg:w-auto
+          "
+          @click="onSubmit"
+        />
+      </div>
     </div>
   </section>
 </template>

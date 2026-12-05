@@ -3,11 +3,7 @@ import {computed,ref,watch,nextTick} from 'vue'
 import { useRoute } from '#app'
 import moment from 'moment-jalaali'
 import { useFlightStore } from '~/stores/flights'
-const props = defineProps({
-  showCompany: { type: Boolean, default: false },
-  seatNumbers: { type: Array, default: null }
-})
-const isBusBooking = computed(() => Array.isArray(props.seatNumbers))
+const props = defineProps({ showCompany: { type: Boolean, default: false } })
 const route = useRoute()
 const isHotelBooking = computed(() =>
   route.path.startsWith('/hotels')
@@ -111,7 +107,7 @@ const infCount = computed(() =>
     : Number.parseInt(route.query.inf || '0',10) || 0
 )
 
-const flightType = computed(() => isBusBooking.value ? 'domestic' : String(route.query.flightType || '').toLowerCase())
+const flightType = computed(() => String(route.query.flightType || '').toLowerCase())
 const isDomesticFlight = computed(() => flightType.value === 'domestic')
 const isInternationalFlight = computed(() => flightType.value === 'international')
 
@@ -611,10 +607,10 @@ function onlyLatin(value) {
     .trimStart()
 }
 
-// در رزرو هتل و اتوبوس نام فارسی و انگلیسی مجاز است؛ پرواز بدون تغییر می‌ماند.
+// در رزرو هتل نام فارسی و انگلیسی مجاز است؛ پرواز بدون تغییر می‌ماند.
 function normalizePassengerName(value) {
   const text = String(value ?? '')
-  if (!isHotelBooking.value && !isBusBooking.value) return onlyLatin(text)
+  if (!isHotelBooking.value) return onlyLatin(text)
 
   return text
     .replace(/[^A-Za-z\u0621-\u063A\u0641-\u064A\u067E\u0686\u0698\u06AF\u06A9\u06CC\u200C\s]/g, '')
@@ -624,7 +620,7 @@ function normalizePassengerName(value) {
 
 function isValidPassengerName(value) {
   const name = String(value ?? '').trim()
-  if (!isHotelBooking.value && !isBusBooking.value) return isValidLatinName(name)
+  if (!isHotelBooking.value) return isValidLatinName(name)
 
   return /^[A-Za-z\u0621-\u063A\u0641-\u064A\u067E\u0686\u0698\u06AF\u06A9\u06CC\u200C]+(?:\s+[A-Za-z\u0621-\u063A\u0641-\u064A\u067E\u0686\u0698\u06AF\u06A9\u06CC\u200C]+)*$/.test(name)
 }
@@ -867,15 +863,6 @@ function createPassenger(type,index){
 }
 
 function initPassengers() {
-  if (isBusBooking.value) {
-    const previous = new Map(passengers.value.map(p => [String(p.seatNo), p]))
-    passengers.value = props.seatNumbers.map((seat, index) => ({
-      ...(previous.get(String(seat)) ?? createPassenger('ADL', index)),
-      seatNo: String(seat),
-      label: `صندلی ${seat}`
-    }))
-    return
-  }
   const list = []
 
   for (let i = 0; i < adlCount.value; i += 1) list.push(createPassenger('ADL', i))
@@ -947,7 +934,7 @@ function validateBirthDate(passenger) {
   if (!errors.day && !errors.month && !errors.year) {
     const age = calculateAge(passenger.birthDate, passenger.nationality)
     
-    if (age && !isBusBooking.value) {
+    if (age) {
       if (passenger.type === 'ADL' && age.years < 12) {
         errors.year = 'سن بزرگسال باید حداقل ۱۲ سال باشد'
       } else if (passenger.type === 'CHD') {
@@ -1100,7 +1087,7 @@ function validatePassenger(passenger) {
   if (!passenger.firstName) {
     errors.firstName = 'نام الزامی است'
   } else if (!isValidPassengerName(passenger.firstName)) {
-    errors.firstName = (isHotelBooking.value || isBusBooking.value)
+    errors.firstName = isHotelBooking.value
       ? 'نام باید با حروف فارسی یا انگلیسی وارد شود'
       : 'نام باید با حروف لاتین وارد شود'
   }
@@ -1108,7 +1095,7 @@ function validatePassenger(passenger) {
   if (!passenger.lastName) {
     errors.lastName = 'نام خانوادگی الزامی است'
   } else if (!isValidPassengerName(passenger.lastName)) {
-    errors.lastName = (isHotelBooking.value || isBusBooking.value)
+    errors.lastName = isHotelBooking.value
       ? 'نام خانوادگی باید با حروف فارسی یا انگلیسی وارد شود'
       : 'نام خانوادگی باید با حروف لاتین وارد شود'
   }
@@ -1119,8 +1106,6 @@ function validatePassenger(passenger) {
 
   if (!passenger.nationality) {
     errors.nationality = 'ملیت را انتخاب کنید'
-  } else if (isBusBooking.value && passenger.nationality !== 'IR') {
-    errors.nationality = 'در ساختار فعلی رزرو اتوبوس، کد ملی ایرانی لازم است'
   }
 if(
   isInternationalFlight.value&&
@@ -1198,7 +1183,6 @@ function getData(){
     passenger=>({
       type:passenger.type,
       label:passenger.label,
-      ...(isBusBooking.value ? { seatNo: passenger.seatNo } : {}),
       firstName:passenger.firstName,
       lastName:passenger.lastName,
       nationality:passenger.nationality,
@@ -1366,8 +1350,7 @@ watch(
    route.path,
    route.query.adl,
    route.query.chd,
-   route.query.inf,
-   props.seatNumbers?.map(String).join(',')
+   route.query.inf
  ],
  ()=>{
    initPassengers()
@@ -1385,7 +1368,7 @@ defineExpose({
   <div class="space-y-6" dir="rtl">
     <div
       v-for="(passenger, index) in passengers"
-      :key="isBusBooking ? `seat-${passenger.seatNo}` : `${passenger.type}-${index}`"
+      :key="`${passenger.type}-${index}`"
       :data-passenger-index="index"
       class="relative overflow-visible rounded-[24px] border border-gray-100 bg-white p-6 shadow-sm"
     >
@@ -1440,7 +1423,7 @@ defineExpose({
 
             <UiBaseAutocomplete
               :model-value="passenger.nationality"
-              :items="isBusBooking ? nationalityOptions.filter(item => item.value === 'IR') : nationalityOptions"
+              :items="nationalityOptions"
               item-text="label"
               item-value="value"
               label="ملیت"
