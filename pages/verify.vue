@@ -234,7 +234,7 @@
 </div>
           <!-- اطلاعات پرواز صادر شده -->
           <div
-            v-if="contractData && !isHotelBooking" 
+            v-if="contractData && !isHotelBooking && !isBusBooking" 
             class="mb-6 rounded-2xl border border-green-100 bg-green-50 p-5 text-center"
           >
             <div
@@ -370,7 +370,8 @@ type PaymentSession={
  mobile?:string
  travelType?:string
 
- bookingType?:'flight'|'hotel'
+ bookingType?:'flight'|'hotel'|'bus'
+  busReservation?:{origin:string;co:string;pnr:string}
 
  hotel?:{
   hotelId:number|string
@@ -410,6 +411,7 @@ const travelType = computed(() => {
 })
 
 const flightSteps=computed(()=>{
+ if(paymentInfo.value?.bookingType==='bus')return[{icon:'🚌',label:'انتخاب اتوبوس'},{icon:'📄',label:'تکمیل اطلاعات'},{icon:'💳',label:'تایید و پرداخت'},{icon:'🎫',label:'دریافت بلیت'}]
  if(paymentInfo.value?.bookingType==='hotel'){
   return[
   //  {icon:'🏨',label:'انتخاب هتل'},
@@ -2773,6 +2775,10 @@ const updateContract = async (
           ? responseData.contractPassengers
           : contract.contractPassengers,
 
+      contractBuses:
+        Array.isArray(responseData.contractBuses)
+          ? responseData.contractBuses : contract.contractBuses,
+
       contractFlights:
         Array.isArray(responseData.contractFlights)
           ? responseData.contractFlights
@@ -3956,6 +3962,183 @@ await sendHotelSms(
   throw error
  }
 }
+// Nira Bus: one PNR for all passengers. Never infer tickets from array position.
+const busText=(value:any)=>String(value??'').trim()
+const busError=(r:any)=>r?.success===false||r?.isSuccess===false||
+  (!!busText(r?.error)&&busText(r.error).toLowerCase()!=='no error')||r?.requiresReconciliation===true
+const busReservationOf=(session:PaymentSession,contract:any)=>{
+  const buses=(Array.isArray(contract?.contractBuses)?contract.contractBuses:[])
+    .filter((b:any)=>busText(b.providerCode).toUpperCase()==='NIRABUS')
+  const passengers=Array.isArray(contract?.contractPassengers)?contract.contractPassengers:[]
+  const pnrs=[...new Set(passengers.map((p:any)=>busText(p.goTicketPNR)).filter(Boolean))]
+  const sessionPnr=busText(session.busReservation?.pnr)
+  const pnr=busText(sessionPnr||pnrs[0]||buses[0]?.providerPnr)
+  const origin=busText(session.busReservation?.origin||buses[0]?.providerOrigin)
+  const co=busText(session.busReservation?.co||buses[0]?.providerCompanyCode)
+  if(!buses.length||!passengers.length||!pnr||!origin||!co)
+    throw new Error('اطلاعات قرارداد اتوبوس یا PNR نیرا کامل نیست.')
+  if(pnrs.some(x=>x!==pnr)||passengers.some((p:any)=>busText(p.goTicketPNR)!==pnr))
+    throw new Error('PNR همه مسافران با رزرو نیرا یکسان نیست.')
+  if(buses.some((b:any)=>
+    (busText(b.providerPnr)&&busText(b.providerPnr)!==pnr)||
+    busText(b.providerOrigin)!==origin||busText(b.providerCompanyCode)!==co))
+    throw new Error('اطلاعات شرکت، مبدأ یا PNR سرویس‌های اتوبوس یکسان نیست.')
+  return{pnr,origin,co,buses}
+}
+const busChangeStatus=async(r:ReturnType<typeof busReservationOf>,AT:'T'|'X')=>{
+  const result=await $fetch<any>('https://api.ahuan.ir/api/nira-bus/change-pnr-status',{
+    method:'POST',body:{origin:r.origin,co:r.co,pnr:r.pnr,AT}
+  })
+  if(busError(result)||busText(result?.operationStatus).toUpperCase()!=='COMPLETED')
+    throw new Error(busText(result?.error||result?.message)||'نتیجه تغییر وضعیت PNR قطعی نیست.')
+  if(result?.data?.pnr&&busText(result.data.pnr)!==r.pnr)
+    throw new Error('PNR پاسخ تغییر وضعیت با قرارداد مطابقت ندارد.')
+  return result
+}
+const busPnrInfo=async(r:ReturnType<typeof busReservationOf>)=>{
+  const result=await $fetch<any>('https://api.ahuan.ir/api/nira-bus/pnr-info',{
+    method:'GET',query:{origin:r.origin,co:r.co,pnr:r.pnr}
+  })
+  if(busError(result)||!result?.data||busText(result.data.pnr)!==r.pnr)
+    throw new Error('اطلاعات PNR نیرا دریافت نشد یا با قرارداد مطابقت ندارد.')
+  return result.data
+}
+const busSave=async(contract:any,step:string)=>{
+  const saved=await trySaveContractStep(contract,step)
+  contractData.value=saved.contract
+  if(!saved.success)throw new Error(`ثبت قرارداد در مرحله ${step} ناموفق بود: ${saved.error}`)
+  return saved.contract
+}
+const busRecordPayment=(session:PaymentSession,contract:any)=>{
+  const bank=getBankPaymentDetails(session)
+  if(bank.paymentId||bank.rrn||bank.traceNo)
+    contract.paymentId=[bank.amount,bank.rrn,bank.traceNo,bank.paymentId].join('-')
+}
+const busMark=(r:ReturnType<typeof busReservationOf>,status:string,operation:string,pending:string|null=null,error:string|null=null)=>{
+  for(const bus of r.buses){
+    bus.providerPnr=r.pnr;bus.providerStatus=status
+    bus.providerOperationStatus=operation;bus.providerPendingAction=pending;bus.lastProviderError=error
+  }
+}
+const busSendSms=async(session:PaymentSession,contract:any)=>{
+  const mobile=busText(session.mobile||contract?.userName)
+  if(!/^09\d{9}$/.test(mobile))return
+  const url=`https://ahuan.ir/downloadticket/${encodeContractId(contract.id)}`
+  try{
+    const result=await $fetch<any>('https://api.ahuan.ir/api/Auth/Send-Sms',{
+      method:'POST',body:{mobile,sms:`لینک دریافت بلیت اتوبوس:
+${url}
+شرکت خدمات مسافرتی آهوان`}
+    })
+    if(result?.success===false||(result?.error&&busText(result.error).toLowerCase()!=='no error'))
+      throw new Error('ارسال پیامک ناموفق بود.')
+  }catch(error){console.error('Bus SMS failed:',error)}
+}
+const processBusVerify=async(session:PaymentSession)=>{
+  let contract=contractData.value
+  const r=busReservationOf(session,contract)
+  const key=`nira_bus_final_${session.contractId}_${r.pnr}`
+  const previous=sessionStorage.getItem(key)
+  const bankPayment=session.type==='gateway'||session.type==='travelcard-gateway'
+  const bankCode=busText(route.query.code)
+  if(previous==='SUCCESS'||(busText(contract.ticketStatus).toLowerCase()==='confirm'&&
+    (contract.contractPassengers||[]).every((p:any)=>busText(p.goTicketNumber)))){
+    statusStep.value='SUCCESS';return
+  }
+  if(previous==='X'||previous==='CANCELED'){
+    statusStep.value='BANK_FAILED';throw new Error('رزرو موقت اتوبوس لغو شده است.')
+  }
+  if(bankPayment&&bankCode!=='00'){
+    // No callback or an unknown result is not proof of failed payment.
+    if(!bankCode){statusStep.value='BANK_FAILED';throw new Error('نتیجه پرداخت بانکی مشخص نیست؛ از لغو رزرو خودداری شد.')}
+    busRecordPayment(session,contract)
+    try{
+      const response=await busChangeStatus(r,'X')
+      busMark(r,'CANCELED',busText(response.operationStatus))
+      sessionStorage.setItem(key,'X')
+    }catch(error:any){
+      busMark(r,'RESERVED','Unknown','X',busText(error?.message))
+      console.error('Nira bus cancel failed; temporary reservation expires automatically:',error)
+    }
+    contract.ticketStatus='temp-first';contract.confirmStatus='temp'
+    await busSave(contract,'bus-bank-failed')
+    statusStep.value='BANK_FAILED'
+    throw new Error(bankCode==='17'?'پرداخت لغو شد.':'پرداخت بانکی ناموفق بود؛ وضعیت رزرو ثبت شد.')
+  }
+  if(bankPayment){
+    try{contract=await verifyAndApplyBankPayment(session,contract)}
+    catch(error){statusStep.value='BANK_FAILED';throw error}
+    contract=await busSave(contract,'bus-bank-verified')
+  }
+  // Reconcile a previously sent T using PNR Info instead of issuing it again.
+  let info:any=null
+  if(previous==='T_SENT'||previous==='T_COMPLETED'){
+    info=await busPnrInfo(r)
+    if(busText(info.status).toUpperCase()!=='TICKETED'){
+      statusStep.value='ISSUE_FAILED'
+      throw new Error('')
+    }
+  }else{
+    if(previous==='X_PENDING')throw new Error('لغو قبلی رزرو در حال بررسی است.')
+    sessionStorage.setItem(key,'T_SENT')
+    try{
+      const response=await busChangeStatus(r,'T')
+      busMark(r,'TICKETED',busText(response.operationStatus))
+      sessionStorage.setItem(key,'T_COMPLETED')
+    }catch(error){
+      statusStep.value='ISSUE_FAILED'
+      throw new Error('نتیجه تأیید نیرا نامشخص است. درخواست را تکرار نکنید؛ PNR باید بررسی شود.')
+    }
+    info=await busPnrInfo(r)
+  }
+  if(busText(info.status).toUpperCase()!=='TICKETED'){
+    statusStep.value='ISSUE_FAILED'
+    throw new Error(`وضعیت PNR برابر ${busText(info.status)||'نامشخص'} است.`)
+  }
+  const passengers=Array.isArray(contract.contractPassengers)?contract.contractPassengers:[]
+  const tickets=Array.isArray(info.passengers)?info.passengers:[]
+  if(!passengers.length||tickets.length!==passengers.length)
+    throw new Error('تعداد مسافران نیرا با قرارداد برابر نیست.')
+  const bySeat=new Map<string,any>()
+  for(const ticket of tickets){
+    const seat=busText(ticket.seatNo)
+    if(!seat||bySeat.has(seat))throw new Error('شماره صندلی نامعتبر یا تکراری در PNR Info.')
+    bySeat.set(seat,ticket)
+  }
+  const numbers=new Set<string>()
+  for(const passenger of passengers){
+    const seat=busText(passenger.goBusSeatNo)
+    const ticket=bySeat.get(seat)
+    const number=busText(ticket?.ticketID)
+    if(!ticket||!number||numbers.has(number))
+      throw new Error(`شماره بلیت صندلی ${seat||'-'} صادر نشده یا تکراری است.`)
+    if(busText(ticket.refundUser)||Number(ticket.refundPenalty||0)>0||Number(ticket.refundCashPayment||0)>0||
+      ['2','CANCELED','REFUNDED'].includes(busText(ticket.cancel).toUpperCase()))
+      throw new Error(`صندلی ${seat} لغوشده یا مسترد است.`)
+    numbers.add(number)
+    passenger.goTicketPNR=r.pnr
+    passenger.goTicketNumber=number
+    passenger.goTicketStatus='TICKETED'
+  }
+  busMark(r,'TICKETED','Completed')
+  contract.ticketStatus='confirm';contract.confirmStatus='confirm'
+  contract=await busSave(contract,'bus-ticketed')
+  sessionStorage.setItem(key,'SUCCESS')
+  statusStep.value='SUCCESS'
+  // Settlement is not attempted before tickets are issued.
+  if((session.type==='travelcard'||session.type==='travelcard-gateway')&&Number(session.travelCardAmount||0)>0){
+    const amount=Math.floor(Number(session.travelCardAmount))
+    try{
+      const settlement=await updateSafarCardAfterIssue(session,contract,amount)
+      if(!settlement.success||!settlement.attempted)
+        throw new Error(settlement.error||'تسویه سفرکارت انجام نشد.')
+    }catch(error){console.error('Bus issued but SafarCard settlement needs follow-up:',error)
+      toast.error('بلیت صادر شد اما تسویه سفرکارت نیازمند پیگیری است؛ خرید را تکرار نکنید.')}
+  }
+  await busSendSms(session,contract)
+  toast.success('بلیت اتوبوس تمام مسافران صادر شد.')
+}
+
 const processVerify=async()=>{
   loading.value=true
   errorMessage.value=''
@@ -4002,6 +4185,10 @@ if(session.bookingType==='hotel'){
  await processHotelVerify(
   session
  )
+ return
+}
+if(session.bookingType==='bus'){
+ await processBusVerify(session)
  return
 }
     /*
@@ -4478,6 +4665,7 @@ ${voucherUrl}`
     console.error('Hotel SMS: Buyer mobile not found')
   }
 }
+const isBusBooking=computed(()=>paymentInfo.value?.bookingType==='bus')
 const isHotelBooking=computed(
  ()=>paymentInfo.value?.bookingType==='hotel'
 )
