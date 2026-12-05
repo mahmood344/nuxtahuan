@@ -3,7 +3,6 @@
   <!-- کانتینر اصلی صفحه -->
 
   <div class="relative w-full">
-
     <!-- هدر (تصویر) -->
 
     <div class="h-[404px] w-full">
@@ -25,7 +24,6 @@
       </div>
 
     </div>
-
     <!-- کارت جستجو (که روی هدر قرار می‌گیره) -->
 
     <!-- در موبایل با margin-top منفی میاد بالا و در دسکتاپ هم همینطور -->
@@ -43,17 +41,13 @@
   :label="s.label" 
 
   :icon="s.icon" 
-
   variant="outline"
 
   color="white"
-
   :active="activeService === s.key" 
 
   @click="selectService(s.key, index)" 
-
   class="text-[13px] font-black lg:h-[72px] transition-colors"
-
   :class="[
 
     activeService === s.key
@@ -61,7 +55,6 @@
       ? '!bg-[var(--color-primary)] !text-white !border-[var(--color-primary)]'
 
       : '!bg-white !text-[var(--color-primary)] !border-[var(--color-primary)]',
-
     {
 
       'col-span-2 md:col-start-2 md:col-span-1 xl:col-span-1 xl:col-start-auto':
@@ -103,7 +96,8 @@
     v-model="flightType" 
 
     value="international"
-
+    :disabled="isInternationalFlightDisabled"
+    :class="{ 'opacity-50 pointer-events-none cursor-not-allowed': isInternationalFlightDisabled }"
     label="پرواز خارجی" 
 
     class="mr-2 text-[13px]" 
@@ -291,9 +285,7 @@
     class="w-full grid grid-cols-1 md:grid-cols-[2fr_2fr_1fr] gap-4 items-center p-4 md:p-8"
 
   >
-
     <div class="w-full">
-
       <UiBaseAutocomplete
 
         label="شهر"
@@ -317,7 +309,6 @@
       />
 
     </div>
-
     <div class="w-full">
 
      <UiSingleDatePicker
@@ -333,7 +324,6 @@
 />
 
     </div>
-
     <div class="w-full">
 
       <UiBaseButton
@@ -355,7 +345,6 @@
       />
 
     </div>
-
   </div>
 
 </div>
@@ -367,9 +356,7 @@
 | SnappTrip Hotel
 
 |--------------------------------------------------------------------------
-
-\-->
-
+-->
 <div
 
   v-else-if="activeService === 'hotel'"
@@ -379,7 +366,6 @@
   class="flex flex-col justify-center mt-4"
 
 >
-
   <div
 
     class="
@@ -403,11 +389,9 @@
     "
 
   >
-
     <!-- City -->
 
     <div class="w-full">
-
       <UiBaseAutocomplete
 
         label="شهر"
@@ -423,9 +407,7 @@
         "
 
         :items="snappTripCities"
-
-        :popular-items="snappTripPopularCities"
-
+        :default-items="snappTripPopularCities"
         item-text="name"
 
         item-value="code"
@@ -441,13 +423,10 @@
         iconPosition="right"
 
       />
-
     </div>
-
     <!-- Date -->
 
     <div class="w-full">
-
       <UiSingleDatePicker
 
         ref="snappTripDatePickerRef"
@@ -459,13 +438,10 @@
         placeholder="انتخاب تاریخ"
 
       />
-
     </div>
-
     <!-- Search -->
 
     <div class="w-full">
-
       <UiBaseButton
 
         label="جستجو"
@@ -503,11 +479,8 @@
         @click="searchSnappTripHotel"
 
       />
-
     </div>
-
   </div>
-
 </div>
 
 <Transition
@@ -587,7 +560,6 @@
         ></i>
 
       </div>
-
       <!-- متن -->
 
       <p
@@ -607,7 +579,6 @@
         این قسمت از سایت در حال توسعه می‌باشد...
 
       </p>
-
       <!-- سه نقطه متحرک -->
 
       <div class="flex items-center gap-1">
@@ -631,7 +602,6 @@
   </div>
 
 </template>
-
 <script setup>
 
 import {
@@ -736,6 +706,34 @@ const inf = ref(0)
 
 const flightType = ref('domestic');
 
+const userCookie = useCookie('user_data')
+const restrictedInternationalMobiles = new Set([
+  '09129053930',
+  
+])
+
+const isInternationalFlightDisabled = computed(() => {
+  try {
+    const raw = userCookie.value
+    const user = typeof raw === 'string' ? JSON.parse(raw) : raw
+    const mobile = String(
+      user?.data?.phoneNumber || user?.data?.mobile ||
+      user?.phoneNumber || user?.mobile || ''
+    ).trim()
+    return restrictedInternationalMobiles.has(mobile)
+  } catch {
+    return false
+  }
+})
+
+watch([isInternationalFlightDisabled, flightType], ([disabled, type]) => {
+  if (disabled && type === 'international') {
+    flightType.value = 'domestic'
+    origin.value = null
+    destination.value = null
+  }
+}, { immediate: true, flush: 'sync' })
+
 const travelType = ref('one-way')
 
 const flightOptions = ref([
@@ -755,9 +753,7 @@ const hotelCity=ref(null)
 const hotelDate=ref(null)
 
 const hotelDatePickerOpen=ref(false)
-
 const hotelCities=computed(()=>{
-
   const items=Array.isArray(
 
     hotelStore.hotels
@@ -765,17 +761,11 @@ const hotelCities=computed(()=>{
   )
 
     ? hotelStore.hotels
-
     : []
-
   return items.map(item=>({
-
     code:item.id,
-
     name:item.title
-
   }))
-
 })
 
 /*
@@ -787,43 +777,14 @@ const hotelCities=computed(()=>{
 |--------------------------------------------------------------------------
 
 */
-
 const snappTripCity=
-
  ref(null)
-
 const snappTripDate=
 
  ref(null)
-
-// وابسته نبودن به رویداد select کامپوننت Autocomplete
-
-// مقدار انتخابی از v-model بعد از انتخاب شهر بررسی می‌شود.
-
-watch(hotelCity, async (value, previous) => {
-
-  if (value == null || value === '' || String(value) === String(previous)) return
-
-  if (!hotelStore.hotels.some(h => String(h.id) === String(value))) return
-
-  await openAhuanHotelDatePicker()
-
-}, { flush: 'post' })
-
-watch(snappTripCity, async (value, previous) => {
-
-  if (value == null || value === '' || String(value) === String(previous)) return
-
-  if (!hotelStore.snappTripCities.some(c => String(c.id) === String(value))) return
-
-  await openSnappTripDatePicker()
-
-}, { flush: 'post' })
-
 const snappTripCities=
 
  computed(()=>{
-
   const items=
 
    Array.isArray(
@@ -833,81 +794,44 @@ const snappTripCities=
    )
 
     ?hotelStore.snappTripCities
-
     :[]
-
   return items.map(
 
    item=>({
-
     code:
 
      item.id,
-
     name:
 
      item.title,
-
     stateName:
 
      item.stateName,
-
     titleEn:
 
      item.titleEn
-
    })
 
   )
-
 })
-
-// The full SnappTrip city list remains available for searching.
-
-// The popular selection is only used when the autocomplete query is empty.
-
-const snappTripPopularCities = computed(() => {
-
-  const names = [
-
-    'تهران', 'مشهد', 'اصفهان', 'شیراز', 'تبریز',
-
-    'کیش', 'قشم', 'رشت', 'یزد', 'کرمان'
-
-  ]
-
-  const normalize = value => String(value || '')
-
-    .replace(/ي/g, 'ی').replace(/ك/g, 'ک')
-
-    .replace(/\u200c/g, ' ').replace(/\s+/g, ' ')
-
-    .trim().toLowerCase()
-
-  const items = snappTripCities.value
-
-  return names.map(name => items.find(item => normalize(item.name) === normalize(name)))
-
-    .filter(Boolean)
-
-})
-
+const snappTripPopularCities = computed(() =>
+  hotelStore.snappTripPopularCities.map(item => ({
+    code: item.id,
+    name: item.title,
+    stateName: item.stateName,
+    titleEn: item.titleEn
+  }))
+)
 const openDatePicker = async () => {
-
   await nextTick()
-
   datePickerRef.value
 
     ?.openDepartPicker?.()
-
 }
-
 const openPassengerSelector =
 
   async () => {
-
     await nextTick()
-
     passengerRef.value
 
       ?.openSelector?.()
@@ -915,19 +839,12 @@ const openPassengerSelector =
   }
 
 const hotelDateLabel = computed(()=>{
-
   if(!hotelDate.value)
-
     return ''
-
   const dates = String(hotelDate.value)
-
     .split(',')
-
   if(dates.length !== 2)
-
     return hotelDate.value
-
   const formatter = new Intl.DateTimeFormat(
 
     'fa-IR',
@@ -941,25 +858,15 @@ const hotelDateLabel = computed(()=>{
       day:'numeric'
 
     }
-
   )
-
   const checkIn = formatter.format(
-
-    new Date(dates[0].replace(/**\/**/g, '-'))
-
+    new Date(dates[0].replace(/\//g,'-'))
   )
-
   const checkOut = formatter.format(
-
-    new Date(dates[1].replace(/**\/**/g, '-'))
-
+    new Date(dates[1].replace(/\//g,'-'))
   )
-
   return `از ${checkIn} تا ${checkOut}`
-
 })
-
 function handleHotelDateChange(value){
 
   hotelDate.value=value
@@ -967,33 +874,20 @@ function handleHotelDateChange(value){
   hotelDatePickerOpen.value=false
 
 }
-
 function searchAhuanHotel(){
-
   if(!hotelCity.value || !hotelDate.value)
-
     return
-
   const dates = Array.isArray(hotelDate.value)
 
     ? hotelDate.value
-
     : String(hotelDate.value).split(',')
-
   router.push({
-
     path:`/hotels/${hotelCity.value}`,
-
     query:{
-
       checkIn:dates[0],
-
       checkOut:dates[1]
-
     }
-
   })
-
 }
 
 /*
@@ -1005,9 +899,7 @@ function searchAhuanHotel(){
 |--------------------------------------------------------------------------
 
 */
-
 function searchSnappTripHotel(){
-
  if(
 
   !snappTripCity.value||
@@ -1017,9 +909,7 @@ function searchSnappTripHotel(){
  ){
 
   return
-
  }
-
  const dates=
 
   Array.isArray(
@@ -1043,9 +933,7 @@ function searchSnappTripHotel(){
       item=>
 
        item.trim()
-
      )
-
  const checkIn=
 
   String(
@@ -1063,9 +951,7 @@ function searchSnappTripHotel(){
     '/',
 
     '-'
-
    )
-
  const checkOut=
 
   String(
@@ -1083,9 +969,7 @@ function searchSnappTripHotel(){
     '/',
 
     '-'
-
    )
-
  if(
 
   !checkIn||
@@ -1095,17 +979,12 @@ function searchSnappTripHotel(){
  ){
 
   return
-
  }
-
  router.push({
-
   path:
 
    '/hotels',
-
   query:{
-
    cityId:
 
     Number(
@@ -1113,15 +992,10 @@ function searchSnappTripHotel(){
      snappTripCity.value
 
     ),
-
    checkIn,
-
    checkOut
-
   }
-
  })
-
 }
 
 const images = [
@@ -1141,7 +1015,6 @@ const images = [
   '/imgs/ticketbooking/flightbackground7.png'
 
 ]
-
 const services = [
 
   { key: 'flight', label: 'بلیط هواپیما', icon: '✈︎' },
@@ -1159,13 +1032,10 @@ const services = [
   { key: 'insurance', label: 'بیمه سفر', icon: '⛨' }
 
 ]
-
 const activeService = ref("flight")
 
 const currentSlide = ref(0)
-
 const currentImage = computed(() => images[currentSlide.value] || images[0])
-
 const selectService=
 
  async(
@@ -1175,25 +1045,11 @@ const selectService=
   index
 
  )=>{
-
   activeService.value=
-
    serviceKey
-
   currentSlide.value=
-
    index
-
   resetAutoSlide()
-
-  if (serviceKey === 'bus') {
-    try {
-      await busStore.loadOrigins()
-    } catch (error) {
-      console.error('LOAD NIRA BUS ORIGINS ERROR:', error)
-    }
-  }
-
   /*
 
   |--------------------------------------------------------------------------
@@ -1203,23 +1059,18 @@ const selectService=
   |--------------------------------------------------------------------------
 
   */
-
   if(
 
    serviceKey==='hotel'
 
   ){
-
    try{
-
     await hotelStore
 
      .loadSnappTripCities()
-
    }
 
    catch(error){
-
     console.error(
 
      'LOAD SNAPPTRIP CITIES ERROR:',
@@ -1227,17 +1078,12 @@ const selectService=
      error
 
     )
-
    }
-
   }
-
 }
-
 // تایمر برای اسلاید خودکار
 
 let autoSlideTimer = null
-
 // شروع اسلاید خودکار
 
 const startAutoSlide = () => {
@@ -1255,7 +1101,6 @@ const startAutoSlide = () => {
   }, 5000) // هر 5 ثانیه تغییر کند
 
 }
-
 // توقف اسلاید خودکار
 
 const stopAutoSlide = () => {
@@ -1269,7 +1114,6 @@ const stopAutoSlide = () => {
   }
 
 }
-
 // ریست تایمر
 
 const resetAutoSlide = () => {
@@ -1279,7 +1123,6 @@ const resetAutoSlide = () => {
   // startAutoSlide()
 
 }
-
 // وقتی کامپوننت سوار می‌شود، اسلاید خودکار شروع شود
 
 onMounted(() => {
@@ -1287,7 +1130,6 @@ onMounted(() => {
   // startAutoSlide()
 
 })
-
 // وقتی کامپوننت از بین می‌رود، تایمر را متوقف کنیم
 
 onUnmounted(() => {
@@ -1365,6 +1207,7 @@ function searchBuses() {
 }
 
 function searchFlights() {
+  if (isInternationalFlightDisabled.value && flightType.value === 'international') return
 
   router.push({
 
@@ -1393,7 +1236,6 @@ function searchFlights() {
     }
 
   })
-
 }
 
 watch(origin, async (newValue, oldValue) => {
@@ -1401,71 +1243,52 @@ watch(origin, async (newValue, oldValue) => {
   if (!newValue || newValue === oldValue)
 
     return
-
   await nextTick()
-
   originDestinationRef.value
 
     ?.openDestination?.()
-
 })
-
 watch(destination, async (newValue, oldValue) => {
 
   if (!newValue || newValue === oldValue)
 
     return
-
   await nextTick()
-
   datePickerRef.value
 
     ?.openPicker?.()
-
 })
-
 watch(departDate, async (newValue, oldValue) => {
 
   if (!newValue || newValue === oldValue)
 
     return
-
   if (travelType.value === 'round-trip')
 
     return
-
   await nextTick()
-
   passengerRef.value
 
     ?.openSelector?.()
-
 })
-
 watch(returnDate, async (newValue, oldValue) => {
 
   if (!newValue || newValue === oldValue)
 
     return
-
   if (travelType.value !== 'round-trip')
 
     return
-
   await nextTick()
-
   passengerRef.value
 
     ?.openSelector?.()
 
 })
-
 </script>
-
 <style scoped>
 
 /* اگر می‌خوای فونت روخ داشته باشی */
-
 /* انیمیشن تغییر تصویر */
 
 img {
@@ -1487,7 +1310,6 @@ img {
     transform 0.35s ease;
 
 }
-
 .development-enter-from {
 
   opacity: 0;
@@ -1495,7 +1317,6 @@ img {
   transform: translateY(12px) scale(0.97);
 
 }
-
 .development-enter-to {
 
   opacity: 1;
@@ -1503,7 +1324,6 @@ img {
   transform: translateY(0) scale(1);
 
 }
-
 .development-leave-from {
 
   opacity: 1;
@@ -1511,15 +1331,12 @@ img {
   transform: translateY(0) scale(1);
 
 }
-
 .development-leave-to {
 
   opacity: 0;
 
   transform: translateY(-8px) scale(0.97);
-
 }
-
 /* حرکت آرام آیکن */
 
 .development-icon {
@@ -1527,7 +1344,6 @@ img {
   animation: development-float 2s ease-in-out infinite;
 
 }
-
 @keyframes development-float {
 
   0%,
@@ -1537,15 +1353,12 @@ img {
     transform: translateY(0);
 
   }
-
   50% {
 
     transform: translateY(-6px);
 
   }
-
 }
-
 /* سه نقطه متحرک */
 
 .development-dot {
@@ -1561,19 +1374,16 @@ img {
   animation: development-dot 1.2s ease-in-out infinite;
 
 }
-
 .development-dot:nth-child(2) {
 
   animation-delay: 0.15s;
 
 }
-
 .development-dot:nth-child(3) {
 
   animation-delay: 0.3s;
 
 }
-
 @keyframes development-dot {
 
   0%,
@@ -1587,7 +1397,6 @@ img {
     transform: translateY(0);
 
   }
-
   30% {
 
     opacity: 1;

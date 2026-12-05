@@ -32,7 +32,7 @@
 
       <div
 
-        class="relative overflow-hidden w-full max-w-md rounded-2xl bg-white p-10 shadow-2xl border border-gray-100"
+        class="relative overflow-hidden w-full max-w-md rounded-2xl bg-white p-5 sm:p-10 shadow-2xl border border-gray-100"
 
       >
 
@@ -410,7 +410,7 @@
 
             label="مرحله بعدی"
 
-            class="w-full !rounded-full !py-4 bg-primary hover:bg-primary-dark text-white font-bold"
+            class="!flex !w-full !max-w-[220px] sm:!max-w-none mx-auto !justify-center !rounded-full !py-2.5 sm:!py-4 !px-3 text-sm bg-primary hover:bg-primary-dark text-white font-bold"
 
             variant="filled"
 
@@ -508,7 +508,7 @@
 
             label="ثبت‌نام و دریافت کد تأیید"
 
-            class="w-full !rounded-full !py-4 bg-primary hover:bg-primary-dark text-white font-bold"
+            class="!flex !w-full !max-w-[220px] sm:!max-w-none mx-auto !justify-center !rounded-full !py-2.5 sm:!py-4 !px-3 text-sm bg-primary hover:bg-primary-dark text-white font-bold"
 
             variant="filled"
 
@@ -524,9 +524,9 @@
 
 
 
-          <div class="flex flex-row justify-center items-center gap-3 ltr py-2" dir="ltr">
+          <div class="flex flex-row justify-center items-center gap-2 sm:gap-3 ltr py-2" dir="ltr">
 
-            <div v-for="(digit, index) in otpLength" :key="index" class="w-14">
+            <div v-for="(digit, index) in otpLength" :key="index" class="w-11 sm:w-14 min-w-0">
 
               <UiBaseInput
 
@@ -544,7 +544,7 @@
 
                 class="!mb-0"
 
-                inputClass="!h-14 !w-14 !p-0 text-center text-xl font-bold rounded-xl border border-gray-300 bg-white text-primary-dark focus:border-primary focus:ring-2 focus:ring-primary-light transition-all duration-200"
+                inputClass="!h-11 !w-full sm:!h-14 sm:!w-14 !p-0 text-center text-xl font-bold rounded-xl border border-gray-300 bg-white text-primary-dark focus:border-primary focus:ring-2 focus:ring-primary-light transition-all duration-200"
 
                 @input="handleOtpInput($event, index)"
 
@@ -576,7 +576,7 @@
 
 
 
-          <div class="flex gap-2">
+          <div class="grid grid-cols-2 gap-2 w-full max-w-[280px] sm:max-w-none mx-auto">
 
             <UiBaseButton
 
@@ -588,7 +588,7 @@
 
               label="ورود"
 
-              class="w-full !rounded-full !py-4 bg-primary hover:bg-primary-dark text-white font-bold"
+              class="!w-full !min-w-0 !rounded-full !py-2.5 sm:!py-4 !px-2 !text-xs sm:!text-sm bg-primary hover:bg-primary-dark text-white font-bold"
 
               variant="filled"
 
@@ -606,7 +606,7 @@
 
               :label="resendButtonLabel"
 
-              class="w-full !rounded-full !py-4 !border-2 !border-primary font-bold transition-all duration-200 hover:!bg-white hover:!text-primary hover:!border-primary"
+              class="!w-full !min-w-0 !rounded-full !py-2.5 sm:!py-4 !px-2 !text-xs sm:!text-sm !border-2 !border-primary font-bold transition-all duration-200 hover:!bg-white hover:!text-primary hover:!border-primary"
 
               :variant="resendCooldown > 0 ? 'outlined' : 'filled'"
 
