@@ -123,7 +123,7 @@ export const useFlightStore = defineStore('flights', {
         cityCode: 'SYZ',
         iataCode: 'SYZ',
         name: 'Shiraz Intl',
-        nicName: 'فرودگاه بین‌المللی شیراز',
+        nicName: 'فرودگاه شیراز',
         isCity: false,
         latitude: null,
         longitude: null,
@@ -206,7 +206,7 @@ export const useFlightStore = defineStore('flights', {
       }
     ],
 
-    iranAirports: [
+      iranAirports: [
   {
     "id": 7525,
     "countryCode": "IR",
@@ -324,51 +324,6 @@ export const useFlightStore = defineStore('flights', {
     "longitude": null,
     "nicName": "فرودگاه اردبیل",
     "cityNicName": "اردبیل",
-    "countryNicName": "ایران",
-    "orderId": 0
-  },
-  {
-    "id": 7533,
-    "countryCode": "IR",
-    "cityName": "Asaloyeh",
-    "cityCode": "AOY",
-    "isCity": false,
-    "name": "Asaloyeh Airport",
-    "iataCode": "AOY",
-    "latitude": null,
-    "longitude": null,
-    "nicName": "فرودگاه عسلویه",
-    "cityNicName": "عسلویه",
-    "countryNicName": "ایران",
-    "orderId": 0
-  },
-  {
-    "id": 7534,
-    "countryCode": "IR",
-    "cityName": "Asaloyeh",
-    "cityCode": "YEH",
-    "isCity": false,
-    "name": "Asaloyeh Arpt",
-    "iataCode": "YEH",
-    "latitude": null,
-    "longitude": null,
-    "nicName": "فرودگاه عسلویه",
-    "cityNicName": "عسلویه",
-    "countryNicName": "ایران",
-    "orderId": 0
-  },
-  {
-    "id": 7535,
-    "countryCode": "IR",
-    "cityName": "Bahregan",
-    "cityCode": "IAQ",
-    "isCity": false,
-    "name": "Bahregan Airport",
-    "iataCode": "IAQ",
-    "latitude": null,
-    "longitude": null,
-    "nicName": "فرودگاه بهرگان",
-    "cityNicName": "بوشهر",
     "countryNicName": "ایران",
     "orderId": 0
   },
@@ -579,21 +534,6 @@ export const useFlightStore = defineStore('flights', {
     "longitude": null,
     "nicName": "فرودگاه همدان",
     "cityNicName": "همدان",
-    "countryNicName": "ایران",
-    "orderId": 0
-  },
-  {
-    "id": 7551,
-    "countryCode": "IR",
-    "cityName": "Havadarya",
-    "cityCode": "HDR",
-    "isCity": false,
-    "name": "Havadarya Airport",
-    "iataCode": "HDR",
-    "latitude": null,
-    "longitude": null,
-    "nicName": "فرودگاه هوادریا",
-    "cityNicName": "بندرعباس",
     "countryNicName": "ایران",
     "orderId": 0
   },
@@ -898,21 +838,6 @@ export const useFlightStore = defineStore('flights', {
     "orderId": 0
   },
   {
-    "id": 7572,
-    "countryCode": "IR",
-    "cityName": "Nojeh",
-    "cityCode": "NUJ",
-    "isCity": false,
-    "name": "Nojeh Airport",
-    "iataCode": "NUJ",
-    "latitude": null,
-    "longitude": null,
-    "nicName": "فرودگاه نوژه",
-    "cityNicName": "همدان",
-    "countryNicName": "ایران",
-    "orderId": 0
-  },
-  {
     "id": 7573,
     "countryCode": "IR",
     "cityName": "Now Shahr",
@@ -953,7 +878,7 @@ export const useFlightStore = defineStore('flights', {
     "latitude": null,
     "longitude": null,
     "nicName": "فرودگاه پارس آباد",
-    "cityNicName": "اردبیل",
+    "cityNicName": "پارس آباد",
     "countryNicName": "ایران",
     "orderId": 0
   },
@@ -1152,21 +1077,21 @@ export const useFlightStore = defineStore('flights', {
     "countryNicName": "ایران",
     "orderId": 0
   },
-  {
-    "id": 7589,
-    "countryCode": "IR",
-    "cityName": "Tehran",
-    "cityCode": "THR",
-    "isCity": false,
-    "name": "Imam Khomeini Arpt",
-    "iataCode": "IKA",
-    "latitude": null,
-    "longitude": null,
-    "nicName": "فرودگاه بین المللی امام خمینی",
-    "cityNicName": "تهران",
-    "countryNicName": "ایران",
-    "orderId": 1
-  },
+  // {
+  //   "id": 7589,
+  //   "countryCode": "IR",
+  //   "cityName": "Tehran",
+  //   "cityCode": "THR",
+  //   "isCity": false,
+  //   "name": "Imam Khomeini Arpt",
+  //   "iataCode": "IKA",
+  //   "latitude": null,
+  //   "longitude": null,
+  //   "nicName": "فرودگاه بین المللی امام خمینی",
+  //   "cityNicName": "تهران",
+  //   "countryNicName": "ایران",
+  //   "orderId": 1
+  // },
   {
     "id": 7590,
     "countryCode": "IR",
@@ -1282,7 +1207,7 @@ export const useFlightStore = defineStore('flights', {
     "iataCode": "THR",
     "latitude": null,
     "longitude": null,
-    "nicName": "فرودگاه بین المللی مهرآباد",
+    "nicName": "فرودگاه مهرآباد",
     "cityNicName": "تهران",
     "countryNicName": "ایران",
     "orderId": 0
@@ -1468,6 +1393,7 @@ export const useFlightStore = defineStore('flights', {
     "orderId": 6
   }
 ],
+
 airportCache:{},
 airportLoading:{},
     airlines: [

@@ -467,7 +467,7 @@ mode="aside"
 <!-- ========================= -->
 
 <div
- v-if="currentStep===0 && roomsWithPrice.length"
+ v-if="currentStep===0"
  class="mb-4"
 >
  <!-- Mobile controls -->
@@ -475,7 +475,7 @@ mode="aside"
   class="mb-4 flex items-center justify-start gap-2 lg:hidden"
   dir="rtl"
  >
-  <div class="relative">
+  <div v-if="roomsWithPrice.length" class="relative">
 
    <UiBaseButton
     label="مرتب‌سازی"
@@ -514,6 +514,7 @@ mode="aside"
   </div>
 
   <UiBaseButton
+   v-if="roomsWithPrice.length"
    label="فیلترها"
    variant="soft"
    color="primary"
@@ -521,6 +522,21 @@ mode="aside"
    class="inline-flex items-center gap-1.5 !rounded-full bg-white !px-5 !py-3 text-[11px]! font-bold shadow-sm"
    @click="isHotelFilterModalOpen=true"
   />
+
+              <button
+                type="button"
+                aria-label="جستجوی مجدد"
+                title="جستجوی مجدد"
+                aria-haspopup="dialog"
+                :aria-expanded="isHotelSearchModalOpen"
+                class="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-gray-100 bg-white text-primary shadow-sm transition hover:bg-gray-50"
+                @click="openMobileHotelSearch"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m16 16 4 4" />
+                </svg>
+              </button>
  </div>
 
  <!-- Result count -->
@@ -532,6 +548,7 @@ mode="aside"
 
  <!-- Desktop Tabs -->
  <div
+  v-if="roomsWithPrice.length"
   class="mb-5 hidden items-center lg:flex"
  >
   <UiBaseTabs
@@ -816,6 +833,50 @@ mode="aside"
       </div>
     </main>
   </div>
+  <!-- مودال مستقل جستجوی مجدد در موبایل -->
+  <Transition name="fade">
+    <div
+      v-if="isHotelSearchModalOpen"
+      class="fixed inset-0 z-[9999] flex items-end justify-center bg-slate-900/50 backdrop-blur-sm lg:hidden"
+      @click.self="isHotelSearchModalOpen = false"
+      @keydown.esc="isHotelSearchModalOpen = false"
+    >
+      <section
+        dir="rtl"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mobile-hotel-search-title"
+        class="flex max-h-[90dvh] w-full flex-col rounded-t-[2rem] bg-white shadow-2xl sm:max-w-lg"
+      >
+        <div class="flex shrink-0 items-center justify-between border-b border-gray-100 px-5 py-4">
+          <div>
+            <h3 id="mobile-hotel-search-title" class="text-large font-black text-gray-800">
+              جستجوی مجدد
+            </h3>
+            <p class="mt-1 text-small text-gray-400">سرویس مورد نظر خود را انتخاب و جستجو کنید.</p>
+          </div>
+          <button
+            type="button"
+            aria-label="بستن جستجو"
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-large text-gray-500"
+            @click="isHotelSearchModalOpen = false"
+          >×</button>
+        </div>
+
+        <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+          <FlightSearchPanel
+            mode="aside"
+            :show-services="true"
+            @flight-search="isHotelSearchModalOpen = false"
+            :snapp-trip-city-id="hotel?.cityId || null"
+            @hotel-search="handleMobileHotelSearch"
+            @bus-search="isHotelSearchModalOpen = false"
+          />
+        </div>
+      </section>
+    </div>
+  </Transition>
+
   <!-- ====================== -->
   <!-- Mobile Hotel Filters -->
   <!-- ====================== -->
@@ -854,12 +915,7 @@ mode="aside"
      <div class="flex-1 overflow-y-auto px-4 py-5">
       <div class="space-y-5">
 
-       <FlightSearchPanel
-       mode="aside"
- :showServices="true"
- :snapp-trip-city-id="hotel?.cityId || null"
- @hotel-search="handleHotelSearch"
-       />
+
 
        <FilterHotel
         v-model:filters="activeHotelFilters"
@@ -1543,6 +1599,20 @@ const enabledHotelSortOptions=[
 
 const activeHotelSort=ref('ارزان‌ترین')
 const isHotelFilterModalOpen=ref(false)
+const isHotelSearchModalOpen=ref(false)
+
+function openMobileHotelSearch() {
+  isHotelFilterModalOpen.value = false
+  isHotelSortDropdownOpen.value = false
+  isHotelSearchModalOpen.value = true
+}
+
+async function handleMobileHotelSearch(data) {
+  isHotelSearchModalOpen.value = false
+  // جستجوی هتل آهوان hotelId دارد؛ جستجوی هتل‌های اسنپ‌تریپ cityId دارد
+  // و خود پنل کاربر را به صفحه /hotels منتقل می‌کند.
+  if (data?.hotelId) await handleHotelSearch(data)
+}
 const isHotelSortDropdownOpen=ref(false)
 
 const activeHotelFilters=ref({

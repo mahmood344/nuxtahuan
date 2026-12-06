@@ -231,17 +231,14 @@
           -->
 
           <div
-            v-if="
-              flightStore.currentStep === 0 &&
-              searchStarted
-            "
+            v-if="flightStore.currentStep === 0"
             class="lg:hidden mb-4 px-2"
             dir="rtl"
           >
             <div class="flex items-center justify-start gap-2">
 
               <!-- Sort -->
-              <div class="relative">
+              <div v-if="searchStarted" class="relative">
 
                 <UiBaseButton
                   label="مرتب‌سازی"
@@ -319,6 +316,7 @@
 
               <!-- Filter -->
               <UiBaseButton
+                v-if="searchStarted"
                 label="فیلترها"
                 variant="soft"
                 color="primary"
@@ -340,9 +338,26 @@
                   shadow-xl
                 "
                 @click="
+                  isSearchModalOpen = false;
+                  isSortDropdownOpen = false;
                   isFilterModalOpen = true
                 "
               />
+
+              <button
+                type="button"
+                aria-label="جستجوی مجدد"
+                title="جستجوی مجدد"
+                aria-haspopup="dialog"
+                :aria-expanded="isSearchModalOpen"
+                class="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-gray-100 bg-white text-primary shadow-sm transition hover:bg-gray-50"
+                @click="openMobileSearch"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m16 16 4 4" />
+                </svg>
+              </button>
 
             </div>
           </div>
@@ -1267,6 +1282,49 @@
     </main>
 
 
+    <!-- مودال مستقل جستجوی مجدد در موبایل -->
+    <Transition name="fade">
+      <div
+        v-if="isSearchModalOpen"
+        class="fixed inset-0 z-[9999] flex items-end justify-center bg-slate-900/50 backdrop-blur-sm lg:hidden"
+        @click.self="isSearchModalOpen = false"
+        @keydown.esc="isSearchModalOpen = false"
+      >
+        <section
+          dir="rtl"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mobile-hotel-list-search-title"
+          class="flex max-h-[90dvh] w-full flex-col rounded-t-[2rem] bg-white shadow-2xl sm:max-w-lg"
+        >
+          <div class="flex shrink-0 items-center justify-between border-b border-gray-100 px-5 py-4">
+            <div>
+              <h3 id="mobile-hotel-list-search-title" class="text-large font-black text-gray-800">
+                جستجوی مجدد
+              </h3>
+              <p class="mt-1 text-small text-gray-400">سرویس مورد نظر خود را انتخاب و جستجو کنید.</p>
+            </div>
+            <button
+              type="button"
+              aria-label="بستن جستجو"
+              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-large text-gray-500"
+              @click="isSearchModalOpen = false"
+            >×</button>
+          </div>
+  
+          <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+            <FlightSearchPanel
+              mode="aside"
+              :show-services="true"
+              @flight-search="isSearchModalOpen = false"
+              @hotel-search="handleHotelSearch"
+              @bus-search="isSearchModalOpen = false"
+            />
+          </div>
+        </section>
+      </div>
+    </Transition>
+
     <!--
     |--------------------------------------------------------------------------
     | Mobile Filter Modal
@@ -1375,16 +1433,6 @@
             "
           >
             <div class="space-y-5">
-
-              <!-- تغییر جستجو -->
-              <FlightSearchPanel
-                mode="aside"
-                :showServices="true"
-                @hotel-search="
-                  handleHotelSearch
-                "
-              />
-
 
               <!-- فیلتر واقعی هتل -->
               <FilterHotelSnap
@@ -1495,6 +1543,14 @@ const searchStarted=
 
 const isFilterModalOpen=
   ref(false)
+
+const isSearchModalOpen = ref(false)
+
+function openMobileSearch() {
+  isFilterModalOpen.value = false
+  isSortDropdownOpen.value = false
+  isSearchModalOpen.value = true
+}
 
 const isSortDropdownOpen=
   ref(false)
@@ -3122,11 +3178,27 @@ async function performSearch(){
 |--------------------------------------------------------------------------
 */
 
-function handleHotelSearch(){
+async function handleHotelSearch(searchData) {
+  isFilterModalOpen.value = false
+  isSearchModalOpen.value = false
+  isSortDropdownOpen.value = false
 
-  isFilterModalOpen.value=
-    false
+  // هتل آهوان به صفحه جزئیات خودش می‌رود؛ اینجا جستجوی شهر اجرا نشود.
+  if (route.path !== '/hotels' || !searchData?.cityId || searchData.hotelId ||
+      !searchData.checkIn || !searchData.checkOut) return
 
+  // پنل قبل از router.push رویداد را ارسال می‌کند. اگر پارامترهای
+  // مورد نظارت تغییر نکنند، Watcher اجرا نمی‌شود؛ فقط در این حالت دستی جستجو کن.
+  const target = router.resolve({ path: '/hotels', query: searchData })
+  const keys = ['cityId', 'checkIn', 'checkOut']
+  const sameSearch = keys.every(key =>
+    JSON.stringify(target.query[key]) === JSON.stringify(route.query[key])
+  )
+  if (sameSearch) {
+    resetBookingFlow()
+    await performSearch()
+  }
+  // اگر پارامترها تغییر کنند، Watcher موجود جستجو را اجرا می‌کند.
 }
 
 
@@ -3563,6 +3635,8 @@ watch(
     newValue,
     oldValue
   )=>{
+
+    if (route.path !== '/hotels') return
 
     if(
       JSON.stringify(

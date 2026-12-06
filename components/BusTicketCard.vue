@@ -261,7 +261,8 @@
 <script setup>
 import { computed, ref, watch, onMounted } from 'vue'
 import { useBusStore } from '~/stores/bus'
-import { toGregorian, isValidJalaaliDate } from 'jalaali-js'
+import jalaali from 'jalaali-js'
+const { toGregorian, isValidJalaaliDate } = jalaali
 import BusSeatMap from '~/components/BusSeatMap.vue'
 
 const props = defineProps({
