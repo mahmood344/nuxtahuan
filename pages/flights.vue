@@ -135,6 +135,20 @@
                 class="inline-flex items-center justify-end gap-1.5 !rounded-full bg-white px-5 py-4 text-small shadow-xl font-bold text-gray-600 border border-gray-100 shadow-sm"
                 icon="⚙️"
               />
+              <button
+                type="button"
+                aria-label="جستجوی مجدد"
+                title="جستجوی مجدد"
+                aria-haspopup="dialog"
+                :aria-expanded="isSearchModalOpen"
+                class="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-gray-100 bg-white text-primary shadow-sm transition hover:bg-gray-50"
+                @click="openMobileSearch"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m16 16 4 4" />
+                </svg>
+              </button>
             </div>
           </div>
 
@@ -271,6 +285,49 @@
       </div>
     </main>
 
+  <!-- مودال مستقل جستجوی مجدد در موبایل -->
+  <Transition name="fade">
+    <div
+      v-if="isSearchModalOpen"
+      class="fixed inset-0 z-[9999] flex items-end justify-center bg-slate-900/50 backdrop-blur-sm lg:hidden"
+      @click.self="isSearchModalOpen = false"
+      @keydown.esc="isSearchModalOpen = false"
+    >
+      <section
+        dir="rtl"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mobile-flight-search-title"
+        class="flex max-h-[90dvh] w-full flex-col rounded-t-[2rem] bg-white shadow-2xl sm:max-w-lg"
+      >
+        <div class="flex shrink-0 items-center justify-between border-b border-gray-100 px-5 py-4">
+          <div>
+            <h3 id="mobile-flight-search-title" class="text-large font-black text-gray-800">
+              جستجوی مجدد
+            </h3>
+            <p class="mt-1 text-small text-gray-400">سرویس مورد نظر خود را انتخاب و جستجو کنید.</p>
+          </div>
+          <button
+            type="button"
+            aria-label="بستن جستجو"
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-large text-gray-500"
+            @click="isSearchModalOpen = false"
+          >×</button>
+        </div>
+
+        <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+          <FlightSearchPanel
+            mode="aside"
+            :show-services="true"
+            @flight-search="handleNewFlightSearch"
+            @hotel-search="isSearchModalOpen = false"
+            @bus-search="isSearchModalOpen = false"
+          />
+        </div>
+      </section>
+    </div>
+  </Transition>
+
   <!-- مودال فیلتر موبایل -->
 <transition name="fade">
  <div
@@ -365,13 +422,6 @@
     "
    >
     <div class="space-y-5">
-
-     <!-- تغییر جستجو -->
-    <FlightSearchPanel
-  mode="aside"
-  :showServices="true"
-  @flight-search="handleNewFlightSearch"
-/>
 
      <!-- فیلتر واقعی پرواز -->
      <FilterFlight
@@ -518,6 +568,13 @@ const selectedDate = ref('')
 const activeTab = ref('ارزان‌ترین')
 const searchStarted = ref(false)
 const isFilterModalOpen = ref(false)
+const isSearchModalOpen = ref(false)
+
+function openMobileSearch() {
+  isFilterModalOpen.value = false
+  isSortDropdownOpen.value = false
+  isSearchModalOpen.value = true
+}
 const isSortDropdownOpen = ref(false)
 
 const sortOptions = ['نام ایرلاین', 'دیرترین', 'زودترین', 'ارزان‌ترین', 'گران‌ترین']
@@ -1323,14 +1380,29 @@ const handleEditFlight = async () => {
   await scrollToTop()
 }
 
-// Explicit search with unchanged query still starts a new selection.
-const handleNewFlightSearch = async () => {
+// FlightSearchPanel emits before router.push. Changed search parameters are
+// handled by the existing route watcher; unchanged parameters need a new search.
+const handleNewFlightSearch = async (searchData) => {
+  isSearchModalOpen.value = false
   isFilterModalOpen.value = false
-  await nextTick()
-  if (flightStore.selectedDepartureFlight || flightStore.selectedReturnFlight || flightStore.currentStep > 0) {
+  isSortDropdownOpen.value = false
+
+  const keys = [
+    'origin', 'destination', 'departDate', 'returnDate',
+    'adl', 'chd', 'inf', 'flightType', 'travelType'
+  ]
+  const nextQuery = router.resolve({ path: '/flights', query: searchData }).query
+  const sameSearch = keys.every(key => nextQuery[key] === route.query[key])
+
+  if (sameSearch) {
     await handleEditFlight()
-  } else {
-    hotelStore.clearRooms()
+    return
+  }
+
+  // A deliberate new search restarts selection, including a return-date-only edit.
+  // The route watcher will perform the search after the new query is applied.
+  if (flightStore.selectedDepartureFlight || flightStore.selectedReturnFlight || flightStore.currentStep > 0) {
+    resetBookingSelection()
   }
 }
 
@@ -1480,6 +1552,8 @@ watch(
     route.query.travelType
   ],
   async(newValues, oldValues)=>{
+    // با تغییر سرویس، جستجوی پرواز را روی مسیر هتل یا اتوبوس اجرا نکن.
+    if (route.path !== '/flights') return
     const searchParams=
       baseSearchParamsFromRoute.value
 
@@ -1819,15 +1893,12 @@ function mapPassengersToPayload(
       price: totalPassengerPrice,
       paymentable: totalPassengerPrice,
 
-      goTicketPrice:
-        isCombinedRoundTrip
-          ? null
-          : departurePrice,
+      goTicketPrice: departurePrice,
 
-      retTicketPrice:
-        isCombinedRoundTrip
-          ? null
-          : returnPrice,
+retTicketPrice:
+  isCombinedRoundTrip
+    ? 0
+    : returnPrice,
 
       description: '',
 

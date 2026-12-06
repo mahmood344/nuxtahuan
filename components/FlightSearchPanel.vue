@@ -6,7 +6,7 @@
     <div class="relative border border-gray-200 z-20 mx-auto w-full max-w-[462px] md:max-w-[1246px] bg-white rounded-3xl shadow-xl min-h-[auto] p-6">
       
       <!-- دکمه‌های انتخاب سرویس (مانند بلیط، تور و...) در بالای پنل -->
-      <div dir="rtl" class="mt-0 grid grid-cols-2 gap-3">
+      <div v-if="props.showServices" dir="rtl" class="mt-0 grid grid-cols-2 gap-3">
   <UiBaseButton
     v-for="(s, index) in services"
     :key="s.key"
@@ -25,7 +25,7 @@
 </div>
 
       <!-- خط جداکننده سرویس‌ها -->
-      <div class="w-full my-4 h-[1px] bg-[var(--color-gray-300)]"></div>
+      <div v-if="props.showServices" class="w-full my-4 h-[1px] bg-[var(--color-gray-300)]"></div>
 
       <!-- بخش اصلی فرم پرواز -->
       <div dir="rtl" v-if="activeService == 'flight'" id="app" class="flex flex-col justify-center">
@@ -394,11 +394,16 @@ import {
 } from 'vue-router'
 import {useHotelStore} from '~/stores/hotels'
 import {useBusStore} from '~/stores/bus'
-import { toGregorian, toJalaali, isValidJalaaliDate } from 'jalaali-js'
+import jalaali from 'jalaali-js'
+const { toGregorian, toJalaali, isValidJalaaliDate } = jalaali
 const router = useRouter()
 const route = useRoute()
 
 const props=defineProps({
+  showServices: {
+    type: Boolean,
+    default: true
+  },
   snappTripCityId:{
     type:[Number,String],
     default:null
@@ -606,6 +611,15 @@ async function selectService(serviceKey, index) {
    */
   if(serviceKey === 'hotel') {
     await ensureSnappTripCities()
+  }
+
+  // هنگام انتخاب اتوبوس از پنل پرواز، شهرهای نیرا را در صورت نیاز بارگذاری کن.
+  if (serviceKey === 'bus' && !busCities.value.length) {
+    try {
+      await busStore.loadOrigins()
+    } catch (error) {
+      console.error('LOAD NIRA BUS ORIGINS ERROR:', error)
+    }
   }
 
 }

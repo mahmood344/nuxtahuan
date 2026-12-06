@@ -4049,9 +4049,8 @@ import {
   ref,
   watch
 } from 'vue'
-import {
-  toGregorian
-} from 'jalaali-js'
+import jalaali from 'jalaali-js'
+const { toGregorian } = jalaali
 const internationalCancelModalOpen = ref(false)
 
 const internationalCancelRow = ref(null)

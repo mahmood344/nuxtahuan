@@ -38,31 +38,23 @@
 
               </div>
 
-              <label class="flex items-center gap-2 text-normal text-gray-700 mb-4">
+              <div class="mb-4">
+                <UiBaseCheckbox v-model="onlyAvailable" label="فقط سرویس‌های قابل خرید" />
+              </div>
 
-                <input v-model="onlyAvailable" type="checkbox" class="accent-primary" />
-
-                فقط سرویس‌های قابل خرید
-
-              </label>
-
-              <label class="flex items-center gap-2 text-normal text-gray-700 mb-4">
-
-                <input v-model="onlyVip" type="checkbox" class="accent-primary" />
-
-                فقط اتوبوس‌های VIP
-
-              </label>
+              <div class="mb-4">
+                <UiBaseCheckbox v-model="onlyVip" label="فقط اتوبوس‌های VIP" />
+              </div>
 
               <p class="text-small text-gray-500 font-bold mb-2">شرکت مسافربری</p>
 
-              <label v-for="company in companies" :key="company" class="flex items-center gap-2 text-small text-gray-600 mb-2">
-
-                <input v-model="selectedCompanies" type="checkbox" :value="company" class="accent-primary" />
-
-                {{ company }}
-
-              </label>
+              <div v-for="company in companies" :key="company" class="mb-2">
+                <UiBaseCheckbox
+                  :label="company"
+                  :model-value="selectedCompanies.includes(company)"
+                  @update:modelValue="checked => toggleBusCompany(company, checked)"
+                />
+              </div>
 
             </div>
 
@@ -103,6 +95,21 @@
             <UiBaseButton label="فیلترها" variant="soft" color="primary" icon="⚙️"
 
               class="!rounded-full bg-white px-5 py-3 text-small shadow-sm" @click="isFilterModalOpen = true" />
+
+              <button
+                type="button"
+                aria-label="جستجوی مجدد"
+                title="جستجوی مجدد"
+                aria-haspopup="dialog"
+                :aria-expanded="isSearchModalOpen"
+                class="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-gray-100 bg-white text-primary shadow-sm transition hover:bg-gray-50"
+                @click="openMobileSearch"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m16 16 4 4" />
+                </svg>
+              </button>
 
             <div v-if="isSortDropdownOpen" class="absolute top-[100px] right-2 z-50 rounded-xl bg-white p-2 shadow-xl">
 
@@ -313,6 +320,49 @@
 
     </main>
 
+  <!-- مودال مستقل جستجوی مجدد در موبایل -->
+  <Transition name="fade">
+    <div
+      v-if="isSearchModalOpen"
+      class="fixed inset-0 z-[9999] flex items-end justify-center bg-slate-900/50 backdrop-blur-sm lg:hidden"
+      @click.self="isSearchModalOpen = false"
+      @keydown.esc="isSearchModalOpen = false"
+    >
+      <section
+        dir="rtl"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mobile-bus-search-title"
+        class="flex max-h-[90dvh] w-full flex-col rounded-t-[2rem] bg-white shadow-2xl sm:max-w-lg"
+      >
+        <div class="flex shrink-0 items-center justify-between border-b border-gray-100 px-5 py-4">
+          <div>
+            <h3 id="mobile-bus-search-title" class="text-large font-black text-gray-800">
+              جستجوی مجدد
+            </h3>
+            <p class="mt-1 text-small text-gray-400">سرویس مورد نظر خود را انتخاب و جستجو کنید.</p>
+          </div>
+          <button
+            type="button"
+            aria-label="بستن جستجو"
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-large text-gray-500"
+            @click="isSearchModalOpen = false"
+          >×</button>
+        </div>
+
+        <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+          <FlightSearchPanel
+            mode="aside"
+            :show-services="true"
+            @flight-search="isSearchModalOpen = false"
+            @hotel-search="isSearchModalOpen = false"
+            @bus-search="handleMobileBusSearch"
+          />
+        </div>
+      </section>
+    </div>
+  </Transition>
+
     <!-- مودال فیلتر موبایل -->
 
     <Transition name="fade">
@@ -323,7 +373,7 @@
 
           <div class="flex items-center justify-between border-b border-gray-100 px-5 py-4">
 
-            <h3 class="font-bold text-gray-800">جستجو و فیلتر اتوبوس</h3>
+            <h3 class="font-bold text-gray-800">فیلترهای اتوبوس</h3>
 
             <button type="button" class="text-2xl text-gray-500" @click="isFilterModalOpen = false">×</button>
 
@@ -331,19 +381,20 @@
 
           <div class="flex-1 overflow-y-auto p-4 space-y-5">
 
-            <FlightSearchPanel mode="aside" :showServices="true" @bus-search="isFilterModalOpen = false" />
 
             <div class="rounded-xl border border-gray-100 p-4 space-y-4">
 
-              <label class="flex gap-2 text-normal"><input v-model="onlyAvailable" type="checkbox" /> فقط سرویس‌های قابل خرید</label>
+              <UiBaseCheckbox v-model="onlyAvailable" label="فقط سرویس‌های قابل خرید" />
 
-              <label class="flex gap-2 text-normal"><input v-model="onlyVip" type="checkbox" /> فقط اتوبوس‌های VIP</label>
+              <UiBaseCheckbox v-model="onlyVip" label="فقط اتوبوس‌های VIP" />
 
-              <label v-for="company in companies" :key="company" class="flex gap-2 text-small">
-
-                <input v-model="selectedCompanies" type="checkbox" :value="company" /> {{ company }}
-
-              </label>
+              <div v-for="company in companies" :key="company">
+                <UiBaseCheckbox
+                  :label="company"
+                  :model-value="selectedCompanies.includes(company)"
+                  @update:modelValue="checked => toggleBusCompany(company, checked)"
+                />
+              </div>
 
               <button type="button" class="text-small text-primary" @click="resetFilters">پاک کردن فیلترها</button>
 
@@ -413,7 +464,8 @@ import { useRoute, useRouter } from 'vue-router'
 
 import moment from 'moment-jalaali'
 
-import { toGregorian, toJalaali, isValidJalaaliDate } from 'jalaali-js'
+import jalaali from 'jalaali-js'
+const { toGregorian, toJalaali, isValidJalaaliDate } = jalaali
 
 import { searchAllBusProviders } from '~/services/searchBuses.js'
 
@@ -1219,6 +1271,27 @@ function backToBuses() {
 const activeTab = ref('ارزان‌ترین')
 
 const isFilterModalOpen = ref(false)
+const isSearchModalOpen = ref(false)
+
+function openMobileSearch() {
+  isFilterModalOpen.value = false
+  isSortDropdownOpen.value = false
+  isSearchModalOpen.value = true
+}
+
+// پنل قبل از router.push رویداد می‌فرستد. اگر URL عوض شود، watcher فعلی جستجو را اجرا می‌کند.
+function handleMobileBusSearch(searchData) {
+  isSearchModalOpen.value = false
+  isFilterModalOpen.value = false
+  isSortDropdownOpen.value = false
+  const nextQuery = router.resolve({ path: '/bus', query: searchData }).query
+  const sameSearch = ['origin', 'destination', 'departDate'].every(
+    key => nextQuery[key] === route.query[key]
+  )
+  if (route.path === '/bus' && sameSearch && currentStep.value === 0) {
+    void loadBuses()
+  }
+}
 
 const isSortDropdownOpen = ref(false)
 
@@ -1229,6 +1302,16 @@ const onlyAvailable = ref(false)
 const onlyVip = ref(false)
 
 const selectedCompanies = ref([])
+
+function toggleBusCompany(company, checked) {
+  if (checked) {
+    if (!selectedCompanies.value.includes(company)) {
+      selectedCompanies.value = [...selectedCompanies.value, company]
+    }
+  } else {
+    selectedCompanies.value = selectedCompanies.value.filter(item => item !== company)
+  }
+}
 
 const sortOptions = ['نام شرکت', 'دیرترین', 'زودترین', 'ارزان‌ترین', 'گران‌ترین']
 
