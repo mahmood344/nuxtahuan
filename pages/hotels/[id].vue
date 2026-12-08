@@ -988,50 +988,96 @@ mode="aside"
 
       <div class="p-5">
 
-        <!-- تصاویر Modal -->
-        <div
-          v-if="selectedRoom.hotelRoomImages?.length"
-          class="grid grid-cols-1 md:grid-cols-3 gap-2"
-        >
-          <div
-            class="md:col-span-2 h-[280px] overflow-hidden rounded-2xl"
-          >
-            <img
-              :src="
-                getHotelImageUrl(
-                  selectedRoom.hotelRoomImages[
-                    getRoomSlideIndex(selectedRoom)
-                  ]?.image
-                )
-              "
-              class="w-full h-full object-cover"
-              :alt="selectedRoom.type"
-            >
-          </div>
+       <!-- تصاویر Modal -->
+<!-- تصاویر Modal -->
+<div
+  v-if="selectedRoom.hotelRoomImages?.length"
+  class="
+    relative
+    h-[260px]
+    w-full
+    overflow-hidden
+    rounded-2xl
+    bg-[var(--color-gray-100)]
+    md:h-[300px]
+  "
+>
+  <!-- تصویر اصلی -->
+  <img
+  :src="
+    getHotelImageUrl(
+      selectedRoom.hotelRoomImages[
+        getRoomSlideIndex(selectedRoom)
+      ]?.image
+    )
+  "
+  :alt="selectedRoom.type || selectedRoom.name"
+  class="
+    absolute
+    inset-0
+    h-full
+    w-full
+    object-cover
+    object-center
+  "
+/>
 
-          <div
-            class="grid grid-cols-2 md:grid-cols-1 gap-2"
-          >
-            <button
-              v-for="(image,index) in selectedRoom.hotelRoomImages.slice(0,4)"
-              :key="image.id||index"
-              type="button"
-              class="h-[90px] md:h-[66px] overflow-hidden rounded-xl border-2"
-              :class="
-                getRoomSlideIndex(selectedRoom)===index
-                  ?'border-[var(--color-primary)]'
-                  :'border-transparent'
-              "
-              @click="setRoomSlide(selectedRoom,index)"
-            >
-              <img
-                :src="getHotelImageUrl(image.image)"
-                class="w-full h-full object-cover"
-                :alt="selectedRoom.type"
-              >
-            </button>
-          </div>
-        </div>
+  <!-- تصویر قبلی -->
+  <button
+    v-if="selectedRoom.hotelRoomImages.length > 1"
+    type="button"
+    aria-label="تصویر قبلی"
+    class="
+      absolute
+      right-4
+      top-1/2
+      z-10
+      flex
+      h-10
+      w-10
+      -translate-y-1/2
+      items-center
+      justify-center
+      rounded-full
+      bg-black/50
+      text-white
+      backdrop-blur-sm
+      transition-all
+      hover:bg-black/80
+    "
+    @click.stop="prevRoomSlide(selectedRoom)"
+  >
+    <i class="bi bi-chevron-right"></i>
+  </button>
+
+  <!-- تصویر بعدی -->
+  <button
+    v-if="selectedRoom.hotelRoomImages.length > 1"
+    type="button"
+    aria-label="تصویر بعدی"
+    class="
+      absolute
+      left-4
+      top-1/2
+      z-10
+      flex
+      h-10
+      w-10
+      -translate-y-1/2
+      items-center
+      justify-center
+      rounded-full
+      bg-black/50
+      text-white
+      backdrop-blur-sm
+      transition-all
+      hover:bg-black/80
+    "
+    @click.stop="nextRoomSlide(selectedRoom)"
+  >
+    <i class="bi bi-chevron-left"></i>
+  </button>
+</div>
 
 
         <!-- اطلاعات -->
@@ -2222,6 +2268,49 @@ function toIsoBirthDate(birthDate){
   .toISOString()
 
 }
+// Extra ContractRoute fields for the internal Ahuan hotel.
+// Keep roomName (building) and roomType separate, as in the legacy contract.
+function getAhuanRouteDetails(room, savedRoute = {}) {
+ const details = room?.meta?.hotel || hotel.value || {}
+ const currentHotel = hotel.value || details
+ const city = currentHotel.city || details.city || {}
+ const roomService = room?.hotelRoomPrices?.[0]?.roomService || room?.roomService || {}
+ const firstText = (...values) => values
+  .filter(value => typeof value === 'string' || typeof value === 'number')
+  .map(value => String(value).trim())
+  .find(Boolean) || ''
+ const cityName = firstText(
+  currentHotel.cityNameEn, details.cityNameEn,
+  city.nameEn, city.titleEn, city.name_en, city.title_en,
+  ...[currentHotel.cityName, details.cityName, city.name, city.title, savedRoute.cityName]
+   .filter(value => typeof value === 'string' && /[a-z]/i.test(value) && !/[\u0600-\u06ff]/.test(value))
+ )
+ const cityNameFarsi = firstText(
+  currentHotel.cityNameFarsi, details.cityNameFarsi,
+  city.nameFarsi, city.titleFa, city.nameFa, city.title_fa,
+  ...[currentHotel.cityName, details.cityName, city.title, city.name, hotelDisplay.value?.cityName, savedRoute.cityNameFarsi]
+   .filter(value => typeof value === 'string' && /[\u0600-\u06ff]/.test(value))
+ )
+ const roomPrice = Number(room?.price)
+ if (!Number.isFinite(roomPrice) || roomPrice <= 0) {
+  throw new Error('مبلغ نهایی اتاق معتبر نیست.')
+ }
+ return {
+  cityName,
+  cityNameFarsi,
+  hotelName: firstText(room?.hotelName, currentHotel.name, details.name, hotelDisplay.value?.name, savedRoute.hotelName),
+  hotelStar: firstText(room?.hotelStar, currentHotel.star, details.star, hotelDisplay.value?.star, savedRoute.hotelStar),
+  hotelLocation: firstText(currentHotel.hotelLocation, details.hotelLocation, currentHotel.location, details.location, savedRoute.hotelLocation),
+  roomName: firstText(room?.roomName, room?.name, savedRoute.roomName),
+  roomType: firstText(room?.roomType, room?.type, savedRoute.roomType),
+  roomView: firstText(room?.roomView, savedRoute.roomView),
+  roomServiceName: firstText(roomService.name, room?.hotelRoomPrices?.[0]?.roomServiceName, room?.roomServiceName, savedRoute.roomServiceName),
+  stayNights: calculateNights(),
+  // Selected room line total in IRR (all rooms and selected extra services).
+  roomPrice
+ }
+}
+
 function buildHotelContractPayload(
  passenger,
  contact
@@ -2255,6 +2344,8 @@ function buildHotelContractPayload(
  const contractRoutes=
   isAhuanHotel.value
    ?selectedRooms.value.map(room=>({
+
+     ...getAhuanRouteDetails(room),
 
      id:0,
 
@@ -2534,6 +2625,11 @@ function buildHotelContractPayload(
   reduceFlightLoad:0,
 
   ticketStatus:"temp-first",
+
+  ...(isAhuanHotel.value ? {
+   totalPrice: getRoomPrice(),
+   totalPrice2: 0
+  } : {}),
 
   contractFlights:[],
 
@@ -2864,6 +2960,7 @@ function buildHotelUpdateContractPayload({
       return{
 
        ...savedRoute,
+       ...getAhuanRouteDetails(room, savedRoute),
 
        id:
         Number(
@@ -3162,6 +3259,11 @@ function buildHotelUpdateContractPayload({
 
   passengersNo:
    contractPassengers.length,
+
+  ...(isAhuanHotel.value ? {
+   totalPrice: getRoomPrice(),
+   totalPrice2: 0
+  } : {}),
 
   contractPassengers,
 
@@ -7287,14 +7389,14 @@ const filteredSortedRooms=computed(()=>{
 
    }
 
-   if(
-    selectedCapacities.length&&
-    !selectedCapacities.includes(
-     Number(room?.capacity||0)
-    )
-   ){
-    return false
-   }
+  if (
+  selectedCapacities.length &&
+  !selectedCapacities.includes(
+    Number(room?.maxCapacity || room?.capacity || 0)
+  )
+) {
+  return false
+}
 
    const roomView=
     String(room?.roomView||'').trim()
