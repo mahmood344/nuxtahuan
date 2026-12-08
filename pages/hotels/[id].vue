@@ -7287,14 +7287,14 @@ const filteredSortedRooms=computed(()=>{
 
    }
 
-   if(
-    selectedCapacities.length&&
-    !selectedCapacities.includes(
-     Number(room?.capacity||0)
-    )
-   ){
-    return false
-   }
+   if (
+  selectedCapacities.length &&
+  !selectedCapacities.includes(
+    Number(room?.maxCapacity || room?.capacity || 0)
+  )
+) {
+  return false
+}
 
    const roomView=
     String(room?.roomView||'').trim()
