@@ -142,7 +142,7 @@
           break-words
         "
       >
-        {{ room.type || room.name || 'اتاق' }}
+        {{ getRoomTitle(room) }}
       </h4>
 
 
@@ -645,15 +645,7 @@
    <p
     class="text-[11px] font-bold text-[var(--color-gray-500)]"
    >
-    مبلغ نهایی اقامت
-   </p>
-
-   <p class="mt-1 text-[10px] text-[var(--color-gray-400)]">
-    برای
-    {{Number(room.count||1)}}
-    اتاق و
-    {{getRoomNightCount(room)}}
-    شب
+    {{ getSelectedRoomFinalPriceTitle(room) }}
    </p>
 
   </div>
@@ -1869,6 +1861,42 @@ function getRoomPriceKey(room){
 }
 
 
+
+function getRoomTitle(room) {
+  const title = String(room?.type || room?.name || 'اتاق').trim()
+  const provider = String(room?.provider || props.hotel?.provider || '').trim().toUpperCase()
+
+  if (provider !== 'AHUAN' && (provider || Number(props.hotel?.id) !== 3)) {
+    return title
+  }
+
+  const buildingPattern = /گل[\s\u200c]*(نشان|افشان)/
+  const buildingMatch = [room?.name, room?.roomName, room?.type, room?.roomType]
+    .map(value => String(value || '').match(buildingPattern))
+    .find(Boolean)
+
+  if (!buildingMatch) return title
+
+  const building = `گل ${buildingMatch[1]}`
+  const cleanTitle = title
+    .replace(new RegExp(buildingPattern.source, 'g'), '')
+    .replace(/^[\s\-–—:،]+|[\s\-–—:،]+$/g, '')
+    .trim()
+
+  return cleanTitle ? `${building} - ${cleanTitle}` : building
+}
+
+function getSelectedRoomFinalPriceTitle(room) {
+  const count = Number(room?.count || 1)
+  const nights = Number(room?.nightCount || getRoomNightCount(room))
+  const additionalCount = Number(room?.extraBedCount || 0) + Number(room?.noBedCount || 0)
+
+  const additionalText = additionalCount > 0
+    ? `با ${additionalCount} نفر اضافه`
+    : 'بدون نفر اضافه'
+
+  return `قیمت نهایی برای ${count} اتاق برای ${nights} شب ${additionalText}`
+}
 
 function getRoomNightCount(room){
 
