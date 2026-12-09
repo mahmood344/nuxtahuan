@@ -564,6 +564,7 @@ const hotelImage=
     return(
       props.hotel?.image||
       props.hotel?.images?.[0]?.url||
+      (typeof props.hotel?.images?.[0] === 'string' ? props.hotel.images[0] : '')||
       props.hotel?.cover?.url||
       ''
     )

@@ -164,12 +164,61 @@
           font-medium
           whitespace-nowrap
         "
-        @click="openRoomModal(room)"
+        @click="openRoomModal(room, $event)"
       />
 
     </div>
 
 
+    <!-- اطلاعات اتاق در موبایل: سه مورد + کرکره -->
+    <div v-if="!selectedView" class="mt-3 md:hidden">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <UiBaseLabel
+          v-for="item in getRoomInfoLabels(room).slice(0, 3)"
+          :key="item.key"
+          :text="item.text"
+          :color="item.color"
+          :icon="item.icon"
+          style="zoom:0.78"
+        />
+      </div>
+
+      <template v-if="getRoomInfoLabels(room).length > 3">
+        <div
+          class="grid transition-[grid-template-rows] duration-300 ease-in-out"
+          :class="expandedRoomInfo[room.id] ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
+          :aria-hidden="!expandedRoomInfo[room.id]"
+        >
+          <div class="min-h-0 overflow-hidden">
+            <div class="flex flex-wrap items-center gap-1.5 pt-2">
+              <UiBaseLabel
+                v-for="item in getRoomInfoLabels(room).slice(3)"
+                :key="item.key"
+                :text="item.text"
+                :color="item.color"
+                :icon="item.icon"
+                style="zoom:0.78"
+              />
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="mt-1 flex min-h-8 w-full items-center justify-center gap-1 text-[10px] font-medium text-[var(--color-primary)]"
+          :aria-expanded="!!expandedRoomInfo[room.id]"
+          @click.stop="expandedRoomInfo[room.id] = !expandedRoomInfo[room.id]"
+        >
+          {{ expandedRoomInfo[room.id] ? 'نمایش کمتر' : 'مشاهده بیشتر' }}
+          <i
+            class="bi bi-chevron-down transition-transform duration-300"
+            :class="{ 'rotate-180': expandedRoomInfo[room.id] }"
+          ></i>
+        </button>
+      </template>
+    </div>
+
+    <div :class="selectedView ? '' : 'hidden md:block'">
     <!-- ========================= -->
     <!-- ظرفیت و امکانات -->
     <!-- ========================= -->
@@ -294,6 +343,8 @@
   />
 </div>
 
+    </div>
+
 <!-- ====================== -->
 <!-- امکانات اتاق SnappTrip -->
 <!-- ====================== -->
@@ -315,112 +366,285 @@
   </div>
 
 
+<!-- گالری اتاق -->
+<div
+  v-if="
+    !selectedView &&
+    isAhuanRoomMedia(room) &&
+    (
+      getRoomVideoUrl(room) ||
+      getRoomGalleryImages(room).length
+    )
+  "
+  class="
+    mt-5
+    flex
+    flex-col
+    gap-2
+    overflow-hidden
+    rounded-2xl
+
+    md:grid
+    md:h-[360px]
+    lg:h-[400px]
+  "
+  :class="
+    getRoomGalleryImages(room).length
+      ? 'md:grid-cols-[minmax(0,4fr)_minmax(0,1fr)]'
+      : 'md:grid-cols-1'
+  "
+>
+
   <!-- ========================= -->
-  <!-- اسلایدر عکس -->
+  <!-- فیلم یا تصویر جایگزین -->
   <!-- ========================= -->
+
   <div
-    v-if="
-      !selectedView &&
-      room.hotelRoomImages?.length
-    "
     class="
       relative
-      mt-5
-      h-[220px]
+      aspect-video
+      w-full
+      min-h-0
+      min-w-0
       overflow-hidden
-      rounded-2xl
+      rounded-xl
       bg-[var(--color-gray-100)]
+
+      md:aspect-auto
+      md:h-full
     "
   >
 
-    <img
-      :src="
-        getHotelImageUrl(
-          room.hotelRoomImages[
-            getRoomSlideIndex(room)
-          ]?.image
-        )
+    <video
+      v-if="
+        getRoomVideoUrl(room) &&
+        failedRoomVideos[room.id] !== getRoomVideoUrl(room)
       "
-      :alt="room.type || room.name"
+      :key="getRoomVideoUrl(room)"
+      :src="getRoomVideoUrl(room)"
+      :poster="getRoomVideoPoster(room) || undefined"
+      @loadeddata="videoReady = true"
+    
       class="
-        absolute
-        inset-0
         h-full
         w-full
-        object-cover
+        bg-black
       "
-    >
-
-
-    <!-- قبلی -->
-    <button
-      v-if="room.hotelRoomImages.length > 1"
-      type="button"
-      class="
-        absolute
-        right-3
-        top-1/2
-        flex
-        h-9
-        w-9
-        -translate-y-1/2
-        items-center
-        justify-center
-        rounded-full
-        bg-black/50
-        text-white
+      :class="
+        getRoomVideoPoster(room) && startedRoomVideos[room.id] !== getRoomVideoUrl(room)
+          ? 'object-cover'
+          : 'object-fill md:object-contain'
       "
-      @click="prevRoomSlide(room, $event)"
-    >
-      <i class="bi bi-chevron-right"></i>
-    </button>
-
-
-    <!-- بعدی -->
-    <button
-      v-if="room.hotelRoomImages.length > 1"
-      type="button"
-      class="
-        absolute
-        left-3
-        top-1/2
-        flex
-        h-9
-        w-9
-        -translate-y-1/2
-        items-center
-        justify-center
-        rounded-full
-        bg-black/50
-        text-white
+      controls
+      playsinline
+      preload="none"
+      @click.stop
+      @play="
+        startedRoomVideos[room.id] = getRoomVideoUrl(room);
+        playingRoomVideos[room.id] = getRoomVideoUrl(room)
       "
-      @click="nextRoomSlide(room, $event)"
-    >
-      <i class="bi bi-chevron-left"></i>
-    </button>
+      @pause="playingRoomVideos[room.id] = ''"
+      @ended="playingRoomVideos[room.id] = ''"
+      @error="
+        failedRoomVideos[room.id] = getRoomVideoUrl(room)
+      "
+    ></video>
 
 
-    <!-- شمارنده -->
+    <!-- تصویر جایگزین در صورت نبود فیلم -->
+
+    <template v-else-if="getRoomGalleryImages(room).length">
+
+      <img
+        :src="getRoomGalleryImages(room)[0]"
+        :alt="getRoomTitle(room)"
+        class="absolute inset-0 h-full w-full object-cover"
+        loading="lazy"
+      >
+
+    </template>
+
+
     <div
-      v-if="room.hotelRoomImages.length > 1"
+      v-else
       class="
-        absolute
-        bottom-3
-        left-3
-        rounded-full
-        bg-black/60
-        px-3
-        py-1
-        text-[10px]
-        text-white
+        flex
+        h-full
+        items-center
+        justify-center
+        text-xs
+        text-[var(--color-gray-500)]
       "
     >
-      {{ getRoomSlideIndex(room) + 1 }}
-      /
-      {{ room.hotelRoomImages.length }}
+      فیلم در دسترس نیست
     </div>
 
+    <!-- پخش مستقیم فیلم؛ بدون باز شدن مدال -->
+    <button
+      v-if="getRoomVideoUrl(room) && failedRoomVideos[room.id] !== getRoomVideoUrl(room) && playingRoomVideos[room.id] !== getRoomVideoUrl(room)"
+      type="button"
+      aria-label="پخش فیلم اتاق"
+      class="absolute left-1/2 top-1/2 z-10 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75 md:h-14 md:w-14"
+      @click.stop="playRoomVideo($event)"
+    >
+      <i class="bi bi-play-fill text-[26px]"></i>
+    </button>
+
   </div>
+
+
+  <!-- ========================= -->
+  <!-- تصاویر دسکتاپ -->
+  <!-- ========================= -->
+
+  <div
+    v-if="getRoomGalleryImages(room).length"
+    class="
+      hidden
+      min-h-0
+      min-w-0
+      gap-2
+
+      md:grid
+    "
+    :style="{
+      gridTemplateRows: `
+        repeat(
+          ${Math.min(3, getRoomGalleryImages(room).length)},
+          minmax(0, 1fr)
+        )
+      `
+    }"
+  >
+
+    <button
+      v-for="(image, index) in getRoomGalleryImages(room).slice(0, 3)"
+      :key="`${image}-${index}`"
+      type="button"
+      class="
+        group
+        relative
+        min-h-0
+        overflow-hidden
+        rounded-lg
+        bg-[var(--color-gray-100)]
+      "
+      :aria-label="`مشاهده تصویر ${index + 1} اتاق`"
+      @click.stop="openRoomGallery(room, index, $event)"
+    >
+
+      <img
+        :src="image"
+        :alt="`${getRoomTitle(room)} - ${index + 1}`"
+        class="
+          h-full
+          w-full
+          object-cover
+          transition-transform
+          duration-300
+          group-hover:scale-105
+        "
+        loading="lazy"
+      >
+
+
+      <!-- تعداد تصاویر باقی‌مانده -->
+
+      <div
+        v-if="
+          index === 2 &&
+          getRoomGalleryImages(room).length > 3
+        "
+        class="
+          absolute
+          inset-0
+          flex
+          flex-col
+          items-center
+          justify-center
+          bg-black/55
+          text-white
+        "
+      >
+
+        <span
+          dir="ltr"
+          class="text-[18px] font-black"
+        >
+          +{{ getRoomGalleryImages(room).length - 3 }}
+        </span>
+
+        <span class="text-[10px]">
+          تصاویر بیشتر
+        </span>
+
+      </div>
+
+    </button>
+
+  </div>
+
+
+  <!-- ========================= -->
+  <!-- تصاویر موبایل -->
+  <!-- ========================= -->
+
+  <div
+    v-if="getRoomGalleryImages(room).length"
+    class="
+      flex
+      w-full
+      min-w-0
+      gap-1.5
+      overflow-x-auto
+      pb-1
+      snap-x
+      snap-mandatory
+      [scrollbar-width:none]
+      [&::-webkit-scrollbar]:hidden
+
+      md:hidden
+    "
+  >
+
+    <button
+      v-for="(image, index) in getRoomGalleryImages(room)"
+      :key="`${image}-${index}`"
+      type="button"
+      class="
+        relative
+        h-[56px]
+        min-w-[48px]
+        grow
+        basis-[calc((100%_-_24px)/5)]
+        shrink-0
+        snap-start
+        overflow-hidden
+        rounded-lg
+        bg-[var(--color-gray-100)]
+
+        sm:h-[72px]
+      "
+      :aria-label="`مشاهده تصویر ${index + 1} اتاق`"
+      @click.stop="openRoomGallery(room, index, $event)"
+    >
+
+      <img
+        :src="image"
+        :alt="`${getRoomTitle(room)} - ${index + 1}`"
+        class="
+          h-full
+          w-full
+          object-cover
+        "
+        loading="lazy"
+      >
+
+    </button>
+
+  </div>
+
+</div>
 
 </div>
 
@@ -657,7 +881,7 @@
   >
 
    <span
-    class="text-[22px]! font-black text-[var(--color-primary-dark)]"
+    class="text-[28px]! md:text-[22px]! font-black text-[var(--color-primary-dark)]"
    >
     {{formatPrice(room.price)}}
    </span>
@@ -918,7 +1142,7 @@ v-else
      class="mt-1 flex items-end justify-center gap-1"
     >
      <span
-      class="text-[19px] font-black text-[var(--color-primary-dark)]"
+      class="!text-[26px] !md:text-[19px] font-black text-[var(--color-primary-dark)]"
      >
       {{formatPrice(getRoomFinalPrice(room))}}
      </span>
@@ -943,13 +1167,13 @@ v-else
    </div>
 
    <!-- واچر -->
-   <UiBaseLabel
+   <!-- <UiBaseLabel
     v-if="room.onRequest && getRoomAvailableCount(room)>0"
     text="واچر بعد از تایید هتل ارسال می‌شود"
     color="var(--color-red-500)"
     icon='<i class="bi bi-info-circle"></i>'
    style="zoom:0.78"
-   />
+   /> -->
 
    <!-- رزرو -->
    <UiBaseButton
@@ -1050,6 +1274,43 @@ const selectedRoomCounts=ref({})
 const selectedExtraBedCounts=ref({})
 const selectedNoBedCounts=ref({})
 const roomSlideIndexes=ref({})
+
+// وضعیت نمایش امکانات هر اتاق در موبایل
+const expandedRoomInfo = ref({})
+
+function getRoomInfoLabels(room) {
+  const labels = []
+  const add = (key, text, color, icon) => labels.push({ key, text, color, icon })
+  const hasCapacity = hasRoomCapacity(room)
+
+  if (room.capacity) {
+    add('capacity', `${room.capacity} نفر`, 'var(--color-primary)', '<i class="bi bi-person-fill"></i>')
+  }
+  if (hasCapacity && Number(room.extraBed || 0) > 0) {
+    add('extraBed', `${room.extraBed} ${room.extraBedService || 'تخت اضافه'}`, 'var(--color-primary)', '<i class="bi bi-plus-circle"></i>')
+  }
+  if (hasCapacity && Number(room.noBed || 0) > 0) {
+    add('noBed', `${room.noBed} نفر بدون تخت`, 'var(--color-secondary)', '<i class="bi bi-person"></i>')
+  }
+  add('breakfast', room.breakfastIncluded === false ? 'بدون صبحانه' : 'اقامت + صبحانه', 'var(--color-primary-dark)', '<i class="bi bi-cup-hot"></i>')
+  if (room.doubleBedCount) {
+    add('doubleBed', `${room.doubleBedCount} تخت دبل`, 'var(--color-gray-600)', '<i class="bi bi-person"></i>')
+  }
+  if (room.singleBedCount) {
+    add('singleBed', `${room.singleBedCount} تخت سینگل`, 'var(--color-gray-600)', '<i class="bi bi-person"></i>')
+  }
+  if (hasCapacity && Number(room.sofaBedCount || 0) > 0) {
+    add('sofaBed', `${room.sofaBedCount} کاناپه تختخواب‌شو`, 'var(--color-gray-600)', '<i class="bi bi-house-door"></i>')
+  }
+  if (room.name) {
+    add('name', room.name, 'var(--color-gray-700)', '<i class="bi bi-door-open"></i>')
+  }
+  if (room.roomView) {
+    add('view', `نمای ${room.roomView}`, 'var(--color-gray-700)', '<i class="bi bi-eye"></i>')
+  }
+  return labels
+}
+
 
 
 const HOTEL_IMAGE_BASE=
@@ -2174,11 +2435,13 @@ function reserveRoom(room){
 
 
 
-function openRoomModal(room){
+function openRoomModal(room, event){
+
+ event?.currentTarget?.closest('article')?.querySelector('video')?.pause()
 
  emit(
   'openRoomModal',
-  room
+  getRoomForGalleryModal(room)
  )
 
 }
@@ -2239,5 +2502,143 @@ function getNoBedAbsoluteLimit(room) {
     getAdditionalCapacityLimit(room)
   )
 }
+
+/* گالری نمایشی اتاق؛ مستقل از رزرو و محاسبات قیمت */
+const failedRoomVideos = ref({})
+
+const playingRoomVideos = ref({})
+const startedRoomVideos = ref({})
+
+function playRoomVideo(event) {
+  const video = event?.currentTarget?.parentElement?.querySelector('video')
+  if (!video) return
+  // در صورت عدم امکان پخش، کنترل‌های خود ویدیو همچنان قابل استفاده هستند.
+  video.play().catch(() => {})
+}
+
+
+
+function getRoomMediaUrl(value) {
+  if (typeof value !== 'string' || !value.trim()) return ''
+  const path = value.trim()
+  if (/^https?:\/\//i.test(path)) return path
+  if (path.startsWith('//')) return `https:${path}`
+  if (/^[a-z][a-z\d+.-]*:/i.test(path)) return ''
+  return getHotelImageUrl(path.replace(/^\/+/, '').replace(/^uploads\//i, ''))
+}
+
+function isAhuanRoomMedia(room) {
+  const provider = String(room?.provider || props.hotel?.provider || '').trim().toUpperCase()
+  const hotelId = Number(props.hotel?.id || room?.hotelId || 0)
+  return hotelId === 3 && (!provider || provider === 'AHUAN')
+}
+
+function isMp4Media(value) {
+  return typeof value === 'string' && /\.mp4(?:[?#]|$)/i.test(value.trim())
+}
+
+// عکس و فیلم از اطلاعات همان اتاق؛ بدون تغییر در داده اصلی رزرو.
+function getRoomMediaItems(room) {
+  for (const source of getRoomVideoSources(room)) {
+    if (Array.isArray(source.hotelRoomImages) && source.hotelRoomImages.length) {
+      return source.hotelRoomImages
+    }
+  }
+  return []
+}
+
+function getMediaItemPath(item) {
+  return typeof item === 'string' ? item : item?.image || item?.url || ''
+}
+
+function getRoomPhotoItems(room) {
+  if (!isAhuanRoomMedia(room)) return []
+  return getRoomMediaItems(room).filter(item => {
+    const path = getMediaItemPath(item)
+    return !isMp4Media(path) && Boolean(getRoomMediaUrl(path))
+  })
+}
+
+function getRoomGalleryImages(room) {
+  return getRoomPhotoItems(room).map(item => getRoomMediaUrl(getMediaItemPath(item)))
+}
+
+function getRoomForGalleryModal(room) {
+  if (!isAhuanRoomMedia(room)) return room
+  return {
+    ...room,
+    hotelRoomImages: getRoomPhotoItems(room).map(item => ({
+      ...(typeof item === 'object' && item !== null ? item : {}),
+      image: getRoomMediaUrl(getMediaItemPath(item))
+    }))
+  }
+}
+
+function getRoomVideoSources(room) {
+  return [room, room?.raw, room?.meta?.room, room?.meta?.raw].filter(Boolean)
+}
+
+function getRoomPosterMediaUrl(value) {
+  const path = typeof value === 'string' ? value : value?.url || value?.image || value?.imageUrl
+  return isMp4Media(path) ? '' : getRoomMediaUrl(path)
+}
+
+function getApiRoomVideo(room) {
+  if (!isAhuanRoomMedia(room)) return null
+
+  // اول فایل MP4 موجود در همان آرایه عکس‌های اتاق.
+  const candidates = [...getRoomMediaItems(room)]
+  // پشتیبانی از فیلد mp4 و فیلدهای اختصاصی فیلم قبلی.
+  for (const source of getRoomVideoSources(room)) {
+    for (const field of [source.mp4, source.hotelRoomVideos, source.hotelRoomVideo, source.videos, source.video, source.videoUrl]) {
+      candidates.push(...(Array.isArray(field) ? field : [field]))
+    }
+  }
+
+  for (const item of candidates) {
+    const path = typeof item === 'string' ? item : item?.mp4 || item?.video || item?.videoUrl || item?.image || item?.url
+    if (!isMp4Media(path)) continue
+    const url = getRoomMediaUrl(path)
+    if (!url) continue
+    const poster = [item?.posterUrl, item?.poster, item?.videoPosterUrl, item?.videoPoster]
+      .map(getRoomPosterMediaUrl).find(Boolean) || ''
+    return { url, poster }
+  }
+  return null
+}
+
+function getRoomVideoUrl(room) {
+  return getApiRoomVideo(room)?.url || ''
+}
+
+function getRoomVideoPoster(room) {
+  if (!isAhuanRoomMedia(room) || !getRoomVideoUrl(room)) return ''
+
+  // اولویت اول: پوستر همان ویدیوی دریافتی از API.
+  const videoPoster = getApiRoomVideo(room)?.poster
+  if (videoPoster) return videoPoster
+
+  // اولویت دوم: فیلد پوستر در اطلاعات اتاق.
+  for (const source of getRoomVideoSources(room)) {
+    const poster = [source.videoPosterUrl, source.videoPoster, source.posterUrl, source.poster]
+      .map(getRoomPosterMediaUrl)
+      .find(Boolean)
+    if (poster) return poster
+  }
+
+  // اگر API هنوز پوستر اختصاصی ندارد، اولین تصویر همان اتاق.
+  return getRoomGalleryImages(room)[0] || ''
+}
+
+// از همان مدال جزئیات اتاق و قوانین در صفحه والد استفاده می‌شود.
+function openRoomGallery(room, index, event) {
+  const image = getRoomGalleryImages(room)[index]
+  if (!image) return
+
+  // مدال نیز فقط عکس‌ها را دریافت می‌کند؛ MP4 وارد اسلایدر عکس نمی‌شود.
+  event?.currentTarget?.closest('article')?.querySelector('video')?.pause()
+  emit('openRoomModal', getRoomForGalleryModal(room), index)
+}
+
 </script>
 

@@ -560,7 +560,7 @@ function handleWindowScroll() {
 const toast=useToast()
 
 // حالت تست: فقط در محیط توسعه Nuxt فعال است.
-const DEBUG_STOP_BEFORE_PAYMENT = true
+const DEBUG_STOP_BEFORE_PAYMENT = false
 const debugPaymentEnabled = import.meta.dev && DEBUG_STOP_BEFORE_PAYMENT
 const debugReservationAttempts = new Set()
 
