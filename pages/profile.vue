@@ -1262,23 +1262,49 @@
   
   <!-- پیش نمایش جریمه و تایید کنسلی اتوبوس؛ بدون استرداد وجه مشتری -->
   <Teleport to="body">
-    <div v-if="busCancelModalOpen" dir="rtl" class="fixed inset-0 z-[2900] flex items-center justify-center bg-black/50 p-4" @click.self="!busCancelBusy && closeBusCancelModal()">
-      <div class="w-full max-w-[460px] rounded-2xl bg-white p-5 shadow-2xl">
-        <h3 class="mb-3 text-lg font-black">{{ busCancelAll ? 'کنسلی کل بلیت‌های اتوبوس' : 'کنسلی یک بلیت اتوبوس' }}</h3>
-        <p class="mb-4 text-sm text-gray-600">{{ busCancelAll ? `تعداد بلیت‌های قابل کنسلی: ${busCancelTargetCount}` : `مسافر: ${busCancelRow?.passengerName || '-'}` }}</p>
-        <div v-if="busCancelLoading" class="py-6 text-center text-sm">در حال دریافت جریمه کنسلی...</div>
-        <template v-else-if="busCancelPreview">
-          <div class="space-y-3 rounded-xl bg-gray-50 p-4 text-sm">
-            <div class="flex justify-between"><span>مبلغ بلیت{{ busCancelAll ? '‌ها' : '' }}</span><b>{{ formatPrice(busCancelPreview.fare) }}</b></div>
-            <div class="flex justify-between text-red-600"><span>جریمه کنسلی</span><b>{{ formatPrice(busCancelPreview.penalty) }}</b></div>
-            <div class="flex justify-between border-t pt-3"><span>مبلغ قابل استرداد</span><b>{{ formatPrice(busCancelPreview.cashPayment) }}</b></div>
+    <div v-if="busCancelModalOpen" dir="rtl" class="fixed inset-0 z-[2900] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]" @click.self="!busCancelBusy && closeBusCancelModal()">
+      <div class="max-h-[92vh] w-full max-w-[590px] overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
+        <div class="flex items-center justify-between gap-3 border-b border-gray-100 pb-4">
+          <h3 class="text-lg font-black text-gray-800">{{ busCancelAll ? 'تأیید استرداد کل بلیت‌های اتوبوس' : 'تأیید استرداد بلیت اتوبوس' }}</h3>
+          <button type="button" aria-label="بستن" class="text-3xl leading-none text-gray-500 disabled:opacity-50" :disabled="busCancelBusy" @click="closeBusCancelModal">×</button>
+        </div>
+        <p class="mt-5 text-center text-sm leading-8 text-gray-700">
+          <template v-if="busCancelAll">
+            آیا از لغو <b>{{ toPersianDigits(busCancelTargetCount) }}</b> بلیت اتوبوس در مسیر
+          </template>
+          <template v-else>
+            آیا از لغو بلیت مسافر <b dir="auto">{{ busCancelRow?.passengerName || '-' }}</b> در مسیر
+          </template>
+          <b>{{ busCancelRow?.origin || '-' }} به {{ busCancelRow?.destination || '-' }}</b> اطمینان دارید؟
+        </p>
+        <div class="mt-5 space-y-3 rounded-xl bg-gray-50 p-4 text-sm text-gray-700">
+          <div v-if="busCancelAll" class="flex justify-between gap-4">
+            <span class="shrink-0">شماره بلیت‌ها:</span>
+            <b dir="ltr" class="min-w-0 break-all text-left">{{ busTicketRows.filter(row => row.canCancel).map(row => row.ticketNumber).join('، ') || '-' }}</b>
           </div>
-          <p class="mt-2 text-sm font-bold">آیا با جریمه فوق موافقید و کنسلی را تأیید می‌کنید؟</p>
+          <div v-else class="flex justify-between gap-4">
+            <span>شماره بلیت:</span>
+            <b dir="ltr" class="break-all">{{ busCancelRow?.ticketNumber || '-' }}</b>
+          </div>
+          <div class="flex justify-between gap-4">
+            <span>کد رزرو:</span>
+            <b dir="ltr" class="break-all">{{ busCancelRow?.bus?.providerPnr || busCancelRow?.bus?.pnr || busCancelRow?.bus?.PNR || busCancelRow?.bus?.providerPNR || busCancelRow?.passenger?.goTicketPNR || busCancelRow?.passenger?.ticketPNR || selectedContract?.pnr || selectedContract?.PNR || selectedContract?.providerPNR || '-' }}</b>
+          </div>
+          <div v-if="busCancelLoading" class="border-t border-gray-200 py-6 text-center text-sm">در حال دریافت جریمه کنسلی...</div>
+          <template v-else-if="busCancelPreview">
+            <div class="flex flex-wrap justify-between gap-2 border-t border-gray-200 pt-3"><span>مبلغ بلیت{{ busCancelAll ? '‌ها' : '' }}:</span><b>{{ formatPrice(busCancelPreview.fare) }} ریال</b></div>
+            <div class="flex flex-wrap justify-between gap-2"><span>جریمه کنسلی:</span><b class="text-red-600">{{ formatPrice(busCancelPreview.penalty) }} ریال</b></div>
+            <div class="flex flex-wrap justify-between gap-2"><span>مبلغ قابل استرداد:</span><b class="text-green-600">{{ formatPrice(busCancelPreview.cashPayment) }} ریال</b></div>
+          </template>
+        </div>
+        <template v-if="!busCancelLoading && busCancelPreview">
+          <p class="mt-4 text-xs leading-6 text-gray-500">مبالغ فوق بر اساس جریمه اعلام‌شده پیش از کنسلی است و ممکن است در زمان ثبت نهایی تغییر کنند.</p>
+          <p class="mt-2 text-sm font-bold text-gray-700">آیا با جریمه فوق موافقید و کنسلی را تأیید می‌کنید؟</p>
         </template>
-        <p v-if="busCancelError" class="mt-3 text-sm text-red-600">{{ busCancelError }}</p>
-        <div class="mt-5 flex gap-3">
-          <button type="button" class="flex-1 rounded-xl border px-4 py-3 text-sm" :disabled="busCancelBusy" @click="closeBusCancelModal">انصراف</button>
-          <button type="button" class="flex-1 rounded-xl bg-red-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-50" :disabled="busCancelBusy || busContractUpdatePending || !busCancelPreview" @click="confirmBusCancel">{{ busCancelSubmitting ? 'در حال کنسلی...' : 'تأیید کنسلی' }}</button>
+        <p v-if="busCancelError" class="mt-4 rounded-lg bg-red-50 p-3 text-sm font-bold text-red-600">{{ busCancelError }}</p>
+        <div class="mt-6 grid grid-cols-2 gap-3">
+          <button type="button" class="rounded-xl bg-red-600 px-3 py-3 text-sm font-bold text-white transition hover:bg-red-700 disabled:opacity-50" :disabled="busCancelBusy || busContractUpdatePending || !busCancelPreview" @click="confirmBusCancel">{{ busCancelSubmitting ? 'در حال کنسلی...' : 'تأیید کنسلی' }}</button>
+          <button type="button" class="rounded-xl border border-gray-300 bg-white px-3 py-3 text-sm font-bold text-gray-600 transition hover:bg-gray-50 disabled:opacity-50" :disabled="busCancelBusy" @click="closeBusCancelModal">انصراف</button>
         </div>
       </div>
     </div>
@@ -3595,7 +3621,7 @@
       <div class="max-h-[92vh] w-full max-w-[590px] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
         <div class="flex items-center justify-between border-b border-gray-100 pb-4">
           <h2 class="text-lg font-black text-gray-800">
-            کنسل کردن بلیت
+            تأیید استرداد بلیت
           </h2>
 
           <button
@@ -3613,46 +3639,37 @@
           class="mt-6"
         >
           <p class="text-center leading-8 text-gray-700">
-            آیا از کنسل کردن بلیت مسافر
-            <b>{{ selectedCancelRow?.passengerName }}</b>
+            آیا از تأیید استرداد بلیت مسافر
+            <b dir="auto">{{ selectedCancelRow?.passengerName }}</b>
             در مسیر
             <b>
-              {{ selectedCancelRow?.origin }}
+              {{ cancelDisplayCity(selectedCancelRow?.origin) }}
               به
-              {{ selectedCancelRow?.destination }}
+              {{ cancelDisplayCity(selectedCancelRow?.destination) }}
             </b>
             اطمینان دارید؟
           </p>
 
-          <div class="mt-5 space-y-3 rounded-xl bg-orange-50 p-4 text-sm">
+          <div class="mt-5 space-y-3 rounded-xl bg-gray-50 p-4 text-sm text-gray-700">
             <div class="flex justify-between gap-4">
-              <span class="font-bold">تأمین‌کننده:</span>
-              <span>{{ selectedCancelRow?.provider || '-' }}</span>
+              <span>شماره بلیت:</span>
+              <b dir="ltr" class="break-all">{{ selectedCancelRow?.ticketNumber || '-' }}</b>
             </div>
-
             <div class="flex justify-between gap-4">
-              <span class="font-bold">شماره بلیت:</span>
-              <span dir="ltr">{{ selectedCancelRow?.ticketNumber || '-' }}</span>
+              <span>کد رزرو:</span>
+              <b dir="ltr" class="break-all">{{ selectedCancelRow?.pnr || '-' }}</b>
             </div>
-
-            <div class="flex justify-between gap-4">
-              <span class="font-bold">کد رزرو:</span>
-              <span dir="ltr">{{ selectedCancelRow?.pnr || '-' }}</span>
+            <div class="flex flex-wrap justify-between gap-2 border-t border-gray-200 pt-3">
+              <span>جریمه کنسلی:</span>
+              <b class="text-red-600">{{ formatPrice(cancelPenalty) }} ریال</b>
             </div>
-
-            <div class="flex justify-between gap-4">
-              <span class="font-bold">جریمه اولیه:</span>
-              <span>{{ formatPrice(cancelPenalty) }} ریال</span>
-            </div>
-
-            <div class="flex justify-between gap-4">
-              <span class="font-bold">مبلغ قابل استرداد اولیه:</span>
-              <span>{{ formatPrice(cancelRefundAmount) }} ریال</span>
+            <div class="flex flex-wrap justify-between gap-2">
+              <span>مبلغ قابل استرداد:</span>
+              <b class="text-green-600">{{ formatPrice(cancelRefundAmount) }} ریال</b>
             </div>
           </div>
-
-          <p class="mt-4 rounded-lg bg-yellow-50 p-3 text-xs leading-6 text-yellow-800">
-            مبلغ قطعی جریمه هنگام اجرای کنسلی دوباره از سرویس تأمین‌کننده دریافت می‌شود و ممکن است تغییر کند.
+          <p class="mt-4 text-xs leading-6 text-gray-500">
+            مبالغ فوق تقریبی بوده و ممکن است در زمان ثبت نهایی کنسلی تغییر کنند.
           </p>
 
           <p
@@ -3662,27 +3679,27 @@
             {{ cancelError }}
           </p>
 
-          <div class="mt-6 flex justify-center gap-3">
+          <div class="mt-6 grid grid-cols-2 gap-3">
             <button
               type="button"
-              class="min-w-[155px] rounded-full bg-red-600 px-6 py-3 text-sm font-bold text-white disabled:opacity-60"
+              class="rounded-xl bg-red-600 px-3 py-3 text-sm font-bold text-white transition hover:bg-red-700 disabled:opacity-60"
               :disabled="cancelSubmitting"
               @click="confirmCancelTicket"
             >
               {{
                 cancelSubmitting
                   ? 'در حال انجام عملیات...'
-                  : 'بله، کنسل شود'
+                  : 'تأیید کنسلی'
               }}
             </button>
 
             <button
               type="button"
-              class="min-w-[100px] rounded-full bg-[#14179e] px-6 py-3 text-sm font-bold text-white disabled:opacity-60"
+              class="rounded-xl border border-gray-300 bg-white px-3 py-3 text-sm font-bold text-gray-600 transition hover:bg-gray-50 disabled:opacity-60"
               :disabled="cancelSubmitting"
               @click="closeCancelModal"
             >
-              خیر
+              انصراف
             </button>
           </div>
         </div>
@@ -3694,12 +3711,12 @@
           <div class="text-5xl">✅</div>
 
           <h3 class="mt-4 text-lg font-black text-green-600">
-            بلیت در تأمین‌کننده کنسل شد
+            بلیت شما کنسل شد
           </h3>
 
           <div class="mt-5 space-y-3 rounded-xl bg-green-50 p-4 text-right text-sm">
             <div class="flex justify-between gap-4">
-              <span>مبلغ قابل استرداد تأمین‌کننده:</span>
+              <span>مبلغ قابل استرداد:</span>
               <b>{{ formatPrice(cancelResult?.providerRefundAmount) }} ریال</b>
             </div>
 
@@ -3851,194 +3868,78 @@
 </Teleport>
 <Teleport to="body">
   <Transition name="contract-modal">
-
     <div
       v-if="internationalCancelModalOpen"
       dir="rtl"
-      class="
-        fixed
-        inset-0
-        z-[5000]
-        flex
-        items-center
-        justify-center
-        bg-black/40
-        p-4
-        backdrop-blur-[1px]
-      "
+      class="fixed inset-0 z-[5000] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]"
       @click.self="closeInternationalCancelModal"
     >
-      <div
-        class="
-          w-full
-          max-w-[430px]
-          rounded-2xl
-          bg-white
-          p-6
-          shadow-2xl
-        "
-      >
-
-        <!-- علامت هشدار -->
-        <div
-          class="
-            mx-auto
-            flex
-            h-14
-            w-14
-            items-center
-            justify-center
-            rounded-full
-            bg-red-50
-            text-2xl
-            font-black
-            text-red-600
-          "
-        >
-          !
+      <div class="max-h-[92vh] w-full max-w-[590px] overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
+        <div class="flex items-center justify-between gap-3 border-b border-gray-100 pb-4">
+          <h2 class="text-lg font-black text-gray-800">درخواست استرداد بلیت خارجی</h2>
+          <button type="button" aria-label="بستن" class="text-3xl leading-none text-gray-500 disabled:opacity-60" :disabled="internationalCancelSubmitting" @click="closeInternationalCancelModal">×</button>
         </div>
-
-
-        <!-- عنوان -->
-        <h2
-          class="
-            mt-4
-            text-center
-            text-lg
-            font-black
-            text-gray-800
-          "
-        >
-          درخواست کنسلی بلیت خارجی
-        </h2>
-
-
-        <!-- توضیح -->
-        <p
-          class="
-            mt-4
-            text-center
-            text-sm
-            leading-8
-            text-gray-600
-          "
-        >
-          آیا مطمئن هستید که می‌خواهید بلیت
-
-          <strong class="text-gray-900">
-            {{
-              internationalCancelRow?.passengerName
-            }}
-          </strong>
-
-          با شماره قرارداد
-
-          <strong class="text-gray-900">
-            {{
-              toPersianDigits(
-                selectedContract?.id || '-'
-              )
-            }}
-          </strong>
-
-          را کنسل کنید؟
+        <p class="mt-5 text-center text-sm leading-8 text-gray-700">
+          آیا از ارسال درخواست لغو بلیت مسافر
+          <b dir="auto">{{ internationalCancelRow?.passengerName || '-' }}</b>
+          در مسیر
+          <b>{{ cancelDisplayCity(internationalCancelRow?.origin) }} به {{ cancelDisplayCity(internationalCancelRow?.destination) }}</b>
+          اطمینان دارید؟
         </p>
-
-
-        <!-- خطا -->
-        <p
-          v-if="internationalCancelError"
-          class="
-            mt-4
-            rounded-lg
-            bg-red-50
-            p-3
-            text-center
-            text-xs
-            font-bold
-            text-red-600
-          "
-        >
-          {{ internationalCancelError }}
-        </p>
-
-
-        <!-- دکمه‌ها -->
-        <div
-          class="
-            mt-6
-            flex
-            items-center
-            justify-center
-            gap-3
-          "
-        >
-
-          <!-- تایید -->
-          <button
-            type="button"
-            class="
-              min-w-[145px]
-              rounded-full
-              bg-red-600
-              px-6
-              py-3
-              text-sm
-              font-bold
-              text-white
-              transition
-              hover:bg-red-700
-              disabled:cursor-not-allowed
-              disabled:opacity-60
-            "
-            :disabled="
-              internationalCancelSubmitting
-            "
-            @click="
-              confirmInternationalCancel
-            "
-          >
-            {{
-              internationalCancelSubmitting
-                ? 'در حال ارسال...'
-                : 'بله، درخواست کنسلی'
-            }}
-          </button>
-
-
-          <!-- انصراف -->
-          <button
-            type="button"
-            class="
-              min-w-[90px]
-              rounded-full
-              border
-              border-gray-300
-              bg-white
-              px-6
-              py-3
-              text-sm
-              font-bold
-              text-gray-600
-              transition
-              hover:bg-gray-50
-            "
-            :disabled="
-              internationalCancelSubmitting
-            "
-            @click="
-              closeInternationalCancelModal
-            "
-          >
-            خیر
-          </button>
-
+        <div class="mt-5 space-y-3 rounded-xl bg-gray-50 p-4 text-sm text-gray-700">
+          <div class="flex justify-between gap-4">
+            <span>شماره قرارداد:</span>
+            <b dir="ltr">{{ toPersianDigits(selectedContract?.id || '-') }}</b>
+          </div>
+          <div class="flex justify-between gap-4">
+            <span>شماره بلیت:</span>
+            <b dir="ltr" class="break-all">{{ internationalCancelRow?.ticketNumber || '-' }}</b>
+          </div>
+          <div class="flex justify-between gap-4">
+            <span>کد رزرو:</span>
+            <b dir="ltr" class="break-all">{{ internationalCancelRow?.pnr || '-' }}</b>
+          </div>
         </div>
-
+        <p class="mt-4 text-xs leading-6 text-gray-500">
+          با تأیید این فرم، فقط درخواست کنسلی ارسال می‌شود. مبلغ جریمه و استرداد در این مرحله مشخص نیست.
+        </p>
+        <p v-if="internationalCancelError" class="mt-4 rounded-lg bg-red-50 p-3 text-sm font-bold text-red-600">{{ internationalCancelError }}</p>
+        <div class="mt-6 grid grid-cols-2 gap-3">
+          <button type="button" class="rounded-xl bg-red-600 px-3 py-3 text-sm font-bold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60" :disabled="internationalCancelSubmitting" @click="confirmInternationalCancel">
+            {{ internationalCancelSubmitting ? 'در حال ارسال...' : 'ارسال درخواست کنسلی' }}
+          </button>
+          <button type="button" class="rounded-xl border border-gray-300 bg-white px-3 py-3 text-sm font-bold text-gray-600 transition hover:bg-gray-50 disabled:opacity-60" :disabled="internationalCancelSubmitting" @click="closeInternationalCancelModal">انصراف</button>
+        </div>
       </div>
     </div>
-
   </Transition>
+</Teleport>
+
+<!-- انتخاب نوع دانلود بلیت پرواز داخلی -->
+<Teleport to="body">
+  <div
+    v-if="selectedDownloadTicketRow"
+    dir="rtl"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="ticket-download-title"
+    class="fixed inset-0 z-[5000] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]"
+    @click.self="closeTicketDownloadModal"
+    @keydown.esc="closeTicketDownloadModal"
+  >
+    <div class="w-full max-w-[420px] rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
+      <div class="flex items-center justify-between gap-3 border-b border-gray-100 pb-4">
+        <h2 id="ticket-download-title" class="text-lg font-black text-gray-800">دانلود بلیت</h2>
+        <button type="button" aria-label="بستن" class="text-3xl leading-none text-gray-500" @click="closeTicketDownloadModal">×</button>
+      </div>
+      <p class="mt-4 text-center text-sm leading-7 text-gray-600">لطفاً نوع بلیت مورد نظر خود را انتخاب کنید.</p>
+      <div class="mt-5 flex flex-col gap-3">
+        <button type="button" class="w-full rounded-xl bg-[#14179e] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#0d107e]" @click="downloadSelectedAhuanTicket">دانلود بلیت آهوان</button>
+        <button type="button" class="w-full rounded-xl border border-[#14179e] bg-white px-4 py-3 text-sm font-bold text-[#14179e] transition hover:bg-blue-50" @click="downloadSelectedAirlineTicket">دانلود بلیت ایرلاین</button>
+      </div>
+      <button type="button" class="mt-4 w-full rounded-xl px-4 py-2 text-sm text-gray-500 hover:bg-gray-50" @click="closeTicketDownloadModal">انصراف</button>
+    </div>
+  </div>
 </Teleport>
 </template>
 
@@ -4064,6 +3965,7 @@ const internationalCancelError = ref('')
 const INTERNATIONAL_CANCEL_MOBILE = ''
 const detailsModalOpen = ref(false)
 const selectedContract = ref(null)
+const selectedDownloadTicketRow = ref(null)
 const toast=useToast()
 const flightStore=useFlightStore()
 const cancelModalOpen=ref(false)
@@ -4465,6 +4367,7 @@ function openOrderDetails(contract) {
 }
 
 function closeOrderDetails() {
+  closeTicketDownloadModal()
   detailsModalOpen.value = false
   selectedContract.value = null
 
@@ -5822,9 +5725,9 @@ function downloadContractTicket(row) {
     return
   }
 
-  // پرواز داخلی: نمایش مستقیم بلیت ایرلاین
+  // پرواز داخلی: انتخاب بلیت آهوان یا ایرلاین
   if (isDomesticTicket(row)) {
-    downloadAirlineTicket(row)
+    selectedDownloadTicketRow.value = row
     return
   }
 
@@ -5832,6 +5735,27 @@ function downloadContractTicket(row) {
   const encodedContractId = window.btoa(String(contractId))
 
   navigateTo(`/downloadticket/${encodedContractId}`)
+}
+
+function closeTicketDownloadModal() {
+  selectedDownloadTicketRow.value = null
+}
+
+function downloadSelectedAhuanTicket() {
+  const contractId = selectedContract.value?.id
+  if (!contractId) {
+    toast.error('شناسه قرارداد یافت نشد.')
+    return
+  }
+  closeTicketDownloadModal()
+  const encodedContractId = window.btoa(String(contractId))
+  navigateTo(`/downloadticket/${encodedContractId}`)
+}
+
+function downloadSelectedAirlineTicket() {
+  const row = selectedDownloadTicketRow.value
+  closeTicketDownloadModal()
+  downloadAirlineTicket(row)
 }
 
 function downloadAirlineTicket(row) {
@@ -7855,6 +7779,26 @@ const currentPersianDate = computed(() => {
 
   return `${weekday}، ${day} ${month} ${year}`
 })
+
+// فقط برای نمایش نام شهر در مودال‌های کنسلی؛ کد اصلی مسیر و Payload تغییر نمی‌کند.
+function cancelDisplayCity(value) {
+  const code = String(value ?? '').trim()
+  if (!code) return '-'
+  const normalized = code.toUpperCase()
+  const airports = [
+    ...(Array.isArray(flightStore.iranAirports) ? flightStore.iranAirports : []),
+    ...(Array.isArray(flightStore.popularCities) ? flightStore.popularCities : [])
+  ]
+  const cached = typeof flightStore.getAirportByCode === 'function'
+    ? flightStore.getAirportByCode(normalized)
+    : null
+  const local = airports.find(item =>
+    [item?.iataCode, item?.cityCode].some(itemCode =>
+      String(itemCode ?? '').trim().toUpperCase() === normalized
+    )
+  )
+  return cached?.cityNicName || local?.cityNicName || cached?.cityName || local?.cityName || code
+}
 
 function formatPrice(value) {
   return new Intl.NumberFormat('fa-IR').format(

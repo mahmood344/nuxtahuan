@@ -988,50 +988,96 @@ mode="aside"
 
       <div class="p-5">
 
-        <!-- تصاویر Modal -->
-        <div
-          v-if="selectedRoom.hotelRoomImages?.length"
-          class="grid grid-cols-1 md:grid-cols-3 gap-2"
-        >
-          <div
-            class="md:col-span-2 h-[280px] overflow-hidden rounded-2xl"
-          >
-            <img
-              :src="
-                getHotelImageUrl(
-                  selectedRoom.hotelRoomImages[
-                    getRoomSlideIndex(selectedRoom)
-                  ]?.image
-                )
-              "
-              class="w-full h-full object-cover"
-              :alt="selectedRoom.type"
-            >
-          </div>
+       <!-- تصاویر Modal -->
+<!-- تصاویر Modal -->
+<div
+  v-if="isAhuanHotel && selectedRoom.hotelRoomImages?.length"
+  class="
+    relative
+    h-[260px]
+    w-full
+    overflow-hidden
+    rounded-2xl
+    bg-[var(--color-gray-100)]
+    md:h-[300px]
+  "
+>
+  <!-- تصویر اصلی -->
+  <img
+  :src="
+    getHotelImageUrl(
+      selectedRoom.hotelRoomImages[
+        getRoomSlideIndex(selectedRoom)
+      ]?.image
+    )
+  "
+  :alt="selectedRoom.type || selectedRoom.name"
+  class="
+    absolute
+    inset-0
+    h-full
+    w-full
+    object-cover
+    object-center
+  "
+/>
 
-          <div
-            class="grid grid-cols-2 md:grid-cols-1 gap-2"
-          >
-            <button
-              v-for="(image,index) in selectedRoom.hotelRoomImages.slice(0,4)"
-              :key="image.id||index"
-              type="button"
-              class="h-[90px] md:h-[66px] overflow-hidden rounded-xl border-2"
-              :class="
-                getRoomSlideIndex(selectedRoom)===index
-                  ?'border-[var(--color-primary)]'
-                  :'border-transparent'
-              "
-              @click="setRoomSlide(selectedRoom,index)"
-            >
-              <img
-                :src="getHotelImageUrl(image.image)"
-                class="w-full h-full object-cover"
-                :alt="selectedRoom.type"
-              >
-            </button>
-          </div>
-        </div>
+  <!-- تصویر قبلی -->
+  <button
+    v-if="selectedRoom.hotelRoomImages.length > 1"
+    type="button"
+    aria-label="تصویر قبلی"
+    class="
+      absolute
+      right-4
+      top-1/2
+      z-10
+      flex
+      h-10
+      w-10
+      -translate-y-1/2
+      items-center
+      justify-center
+      rounded-full
+      bg-black/50
+      text-white
+      backdrop-blur-sm
+      transition-all
+      hover:bg-black/80
+    "
+    @click.stop="prevRoomSlide(selectedRoom)"
+  >
+    <i class="bi bi-chevron-right"></i>
+  </button>
+
+  <!-- تصویر بعدی -->
+  <button
+    v-if="selectedRoom.hotelRoomImages.length > 1"
+    type="button"
+    aria-label="تصویر بعدی"
+    class="
+      absolute
+      left-4
+      top-1/2
+      z-10
+      flex
+      h-10
+      w-10
+      -translate-y-1/2
+      items-center
+      justify-center
+      rounded-full
+      bg-black/50
+      text-white
+      backdrop-blur-sm
+      transition-all
+      hover:bg-black/80
+    "
+    @click.stop="nextRoomSlide(selectedRoom)"
+  >
+    <i class="bi bi-chevron-left"></i>
+  </button>
+</div>
 
 
         <!-- اطلاعات -->
@@ -2482,7 +2528,11 @@ function buildHotelContractPayload(
 
   contractType:0,
 
-  contractingPartyType:0,
+ contractingPartyType:
+  getLoggedInCompanyId() === 1 &&
+  flightStore.selectedContractCompany
+    ? 2
+    : 0,
 
   hotel:true,
 
@@ -5055,11 +5105,16 @@ function prevRoomSlide(room,event){
 }
 
 function openRoomModal(
- room
+ room,
+ imageIndex
 ){
 
  selectedRoom.value=
   room
+
+ if (Number.isInteger(imageIndex)) {
+  setRoomSlide(room, imageIndex)
+ }
 
  showAllRoomFacilities.value=
   false

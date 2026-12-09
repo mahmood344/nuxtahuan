@@ -5782,23 +5782,21 @@ function formatFlightDate(value) {
 
 
 function formatFlightDateShort(value) {
-
   const date = parseDate(value)
 
   if (!date) return '-'
 
-
-
-  return new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
-
-    day: 'numeric',
-
-    month: 'long',
-
-    year: 'numeric'
-
+  const weekday = new Intl.DateTimeFormat('fa-IR', {
+    weekday: 'long'
   }).format(date)
 
+  const persianDate = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  }).format(date)
+
+  return `${weekday} ${persianDate}`
 }
 
 

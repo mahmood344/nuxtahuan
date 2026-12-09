@@ -2583,7 +2583,11 @@ if (passengersTotal !== contractTotal) {
       ipAddress:'0',
       confirmStatus:'temp',
       contractType:0,
-      contractingPartyType:0,
+      contractingPartyType:
+  getLoggedInCompanyId() === 1 &&
+  flightStore.selectedContractCompany
+    ? 2
+    : 0,
       ...getContractPassengerCounts(passengers),
       ...getContractRouteCities(departureFlight),
       cruise:false,
