@@ -1467,7 +1467,7 @@ airportLoading:{},
     code: 'FP',
     name: 'فلای‌پرشیا',
     logo: '/imgs/flight/airlines/flypersia.png',
-    website: 'http://fp.nirasoft.ir'
+    website: 'http://ra.flypersiaairlines.ir'
   },
   {
     code: 'CPN',
@@ -1479,7 +1479,7 @@ airportLoading:{},
     code: 'PA',
     name: 'پارس‌ایر',
     logo: '/imgs/flight/airlines/parsair1.png',
-    website: 'https://nrs.parsair.ir/'
+    website: 'https://ra.parsair.ir/'
   }
 ],
 airlineIdMap : {

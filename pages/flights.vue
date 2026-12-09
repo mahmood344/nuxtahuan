@@ -560,7 +560,7 @@ function handleWindowScroll() {
 const toast=useToast()
 
 // حالت تست: فقط در محیط توسعه Nuxt فعال است.
-const DEBUG_STOP_BEFORE_PAYMENT = false
+const DEBUG_STOP_BEFORE_PAYMENT = true
 const debugPaymentEnabled = import.meta.dev && DEBUG_STOP_BEFORE_PAYMENT
 const debugReservationAttempts = new Set()
 
@@ -2583,7 +2583,11 @@ if (passengersTotal !== contractTotal) {
       ipAddress:'0',
       confirmStatus:'temp',
       contractType:0,
-      contractingPartyType:0,
+      contractingPartyType:
+  getLoggedInCompanyId() === 1 &&
+  flightStore.selectedContractCompany
+    ? 2
+    : 0,
       ...getContractPassengerCounts(passengers),
       ...getContractRouteCities(departureFlight),
       cruise:false,

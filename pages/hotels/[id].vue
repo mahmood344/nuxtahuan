@@ -2482,7 +2482,11 @@ function buildHotelContractPayload(
 
   contractType:0,
 
-  contractingPartyType:0,
+ contractingPartyType:
+  getLoggedInCompanyId() === 1 &&
+  flightStore.selectedContractCompany
+    ? 2
+    : 0,
 
   hotel:true,
 
