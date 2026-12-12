@@ -1473,7 +1473,7 @@ airportLoading:{},
     code: 'CPN',
     name: 'کاسپین',
     logo: '/imgs/flight/airlines/caspian.png',
-    website: 'http://ra.caspianairlines.com'
+    website: 'https://ra.caspianairlines.com'
   },
   {
     code: 'PA',
