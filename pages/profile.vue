@@ -5469,19 +5469,11 @@ const ticketRows=computed(()=>{
           destination:
             flight?.destination||'-',
 
-          amount:Number(
-            flightIndex===0
-              ?(
-                  passenger?.paymentable??
-                  passenger?.price??
-                  0
-                )
-              :(
-                  passenger?.paymentable2??
-                  passenger?.price2??
-                  0
-                )
-          ),
+          amount: Number(
+  flightIndex === 0
+    ? (passenger?.goTicketPrice ?? 0)
+    : (passenger?.retTicketPrice ?? 0)
+),
 
           ticketNumber,
 
