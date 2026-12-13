@@ -480,15 +480,16 @@
     </div>
 
     <!-- پخش مستقیم فیلم؛ بدون باز شدن مدال -->
-    <button
-      v-if="getRoomVideoUrl(room) && failedRoomVideos[room.id] !== getRoomVideoUrl(room) && playingRoomVideos[room.id] !== getRoomVideoUrl(room)"
-      type="button"
-      aria-label="پخش فیلم اتاق"
-      class="absolute left-1/2 top-1/2 z-10 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75 md:h-14 md:w-14"
-      @click.stop="playRoomVideo($event)"
-    >
-      <i class="bi bi-play-fill text-[26px]"></i>
-    </button>
+   <!-- پخش مستقیم فیلم؛ فقط در دسکتاپ -->
+<button
+  v-if="getRoomVideoUrl(room) && failedRoomVideos[room.id] !== getRoomVideoUrl(room) && playingRoomVideos[room.id] !== getRoomVideoUrl(room)"
+  type="button"
+  aria-label="پخش فیلم اتاق"
+  class="absolute left-1/2 top-1/2 z-10 hidden h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75 md:flex md:h-14 md:w-14"
+  @click.stop="playRoomVideo($event)"
+>
+  <i class="bi bi-play-fill text-[26px]"></i>
+</button>
 
   </div>
 

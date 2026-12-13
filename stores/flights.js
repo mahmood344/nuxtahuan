@@ -2066,7 +2066,8 @@ clearPartoSessionId(){
   credit: res.credit || 0,
   hasCredit: res.hasCredit ?? false,
   noLimit: res.noLimit ?? false,
-  roles: Array.isArray(res.roles) ? res.roles : []
+  roles: Array.isArray(res.roles) ? res.roles : [],
+  salesUnitId: res?.salesUnitId?.[0] ?? null
 }
 
       const userCookie = useCookie('user_data', {

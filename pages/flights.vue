@@ -2565,7 +2565,7 @@ if (passengersTotal !== contractTotal) {
 }
     const payload={
       id:0,
-
+      salesUnitId: getLoggedInSalesUnitId(),
      userName: getLoggedInMobile(),
       companyId: getLoggedInCompanyId() === 1 && flightStore.selectedContractCompany
         ? normalizeCompanyId(flightStore.selectedContractCompany.companyId) ?? getLoggedInCompanyId()
@@ -4659,6 +4659,7 @@ const contractPassengers=
   return {
     ...addPayload,
     ...getContractPassengerCounts(passengers),
+    salesUnitId: getLoggedInSalesUnitId(),
     companyId: getLoggedInCompanyId() === 1 && flightStore.selectedContractCompany
         ? normalizeCompanyId(flightStore.selectedContractCompany.companyId) ?? getLoggedInCompanyId()
         : (userAccountCode ? normalizeCompanyId(userCompanyId) : null) ?? getLoggedInCompanyId(),
@@ -4729,7 +4730,11 @@ function getLoggedInCompanyId() {
   const user = getUserData()
   return normalizeCompanyId(user?.companyId ?? user?.data?.companyId)
 }
+function getLoggedInSalesUnitId() {
+  const user = getUserData()
 
+  return user?.salesUnitId ?? null
+}
 async function fetchPaymentAccount() {
   const mobile = getLoggedInMobile()
   let response

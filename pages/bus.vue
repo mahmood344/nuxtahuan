@@ -742,6 +742,7 @@ async function addBusContract(bus, seats, passengers, contact) {
   const payload = {
     id: 0,
     ...getBusContractCompanyFields(contact),
+    salesUnitId: getBusLoggedInSalesUnitId(),
     userName: phone,
     email: String(contact.email || '').trim(),
     issueDate: moment().format('YYYY-MM-DD'),
@@ -871,6 +872,9 @@ function normalizeBusCompanyId(value) {
 function getBusLoggedInCompanyId() {
   return normalizeBusCompanyId(getBusUserData()?.companyId)
 }
+function getBusLoggedInSalesUnitId() {
+  return getBusUserData()?.salesUnitId ?? null
+}
 function getBusSelectedContractCompany(contact) {
   if (getBusLoggedInCompanyId() !== 1 || contact?.buyForOther !== true || contact?.buyForCompany !== true) return null
   const code = String(contact.accountCode ?? '').trim()
@@ -981,6 +985,7 @@ function buildBusUpdateContractPayload(contract, draft, account) {
   return {
     ...contract.payload, ...savedFields, id,
     ...getBusContractCompanyFields(draft.contact, account, { ...contract.payload, ...savedFields }),
+    salesUnitId: getBusLoggedInSalesUnitId(),
     userName: busLoggedInPhone(),
     email: String(draft.contact?.email || '').trim(),
     contractFlights: [], contractPassengers, contractBus

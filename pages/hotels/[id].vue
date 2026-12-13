@@ -2505,7 +2505,7 @@ function buildHotelContractPayload(
  return {
 
   id:0,
-
+salesUnitId: getLoggedInSalesUnitId(),
   customerId:4,
 
   companyId: getLoggedInCompanyId() === 1 && flightStore.selectedContractCompany
@@ -3168,7 +3168,7 @@ function buildHotelUpdateContractPayload({
   ...addPayload,
 
   ...addResponse,
-
+salesUnitId: getLoggedInSalesUnitId(),
   companyId: getLoggedInCompanyId() === 1 && flightStore.selectedContractCompany
    ? normalizeCompanyId(flightStore.selectedContractCompany.companyId) ?? getLoggedInCompanyId()
    : getLoggedInCompanyId(),
@@ -3293,6 +3293,10 @@ function normalizeCompanyId(value) {
 function getLoggedInCompanyId() {
  const user = getUserData()
  return normalizeCompanyId(user?.companyId ?? user?.data?.companyId)
+}
+function getLoggedInSalesUnitId() {
+  const user = getUserData()
+  return user?.salesUnitId ?? null
 }
 function getUserData(){
 
@@ -7707,7 +7711,11 @@ watch(
 }
 .page,
 .page * {
-  font-size: 13px !important;
   font-family: pelak, sans-serif !important;
+}
+
+.page,
+.page *:not(header, header *) {
+  font-size: 13px !important;
 }
 </style>
