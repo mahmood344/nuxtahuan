@@ -214,10 +214,11 @@
               ></span>
 
               <span
-                class="rotate-180 text-2xl text-blue-900"
-              >
-                ✈
-              </span>
+  class="inline-block text-2xl text-blue-900"
+  style="transform: scaleX(-1);"
+>
+  ✈
+</span>
 
               <span
                 class="mx-2 flex-1 border-t-2 border-dashed border-blue-300"
