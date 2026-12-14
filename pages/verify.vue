@@ -1652,15 +1652,9 @@ const issueContractBySupplier = async (contract: any) => {
      * هر پرواز نیرا جداگانه Issue می‌شود.
      */
     for (const flight of niraFlights) {
-      const airlineCode = [
-  flight?.airlineIataCode,
-  flightStore.getAirlineCode(Number(flight?.airlineId || 0))
-]
-  .map(value => {
-    const code = String(value || '').trim().toUpperCase()
-    return code === 'CPN' ? 'IV' : code
-  })
-  .find(value => /^[A-Z0-9]{2}$/.test(value)) || ''
+      const airlineCode = [flight?.airlineIataCode, flightStore.getAirlineCode(Number(flight?.airlineId || 0))]
+        .map(value => String(value || '').trim().toUpperCase())
+        .find(value => /^[A-Z0-9]{2}$/.test(value)) || '' 
 
       const pnr = String(
         flight?.pnr || ''
