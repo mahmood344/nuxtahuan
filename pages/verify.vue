@@ -1653,8 +1653,12 @@ const issueContractBySupplier = async (contract: any) => {
      */
     for (const flight of niraFlights) {
       const airlineCode = [flight?.airlineIataCode, flightStore.getAirlineCode(Number(flight?.airlineId || 0))]
-        .map(value => String(value || '').trim().toUpperCase())
-        .find(value => /^[A-Z0-9]{2}$/.test(value)) || '' 
+  .map(value => String(value || '').trim().toUpperCase())
+  .find(value =>
+    value === 'CPN' ||
+    value === 'IRZ' ||
+    /^[A-Z0-9]{2}$/.test(value)
+  ) || ''
 
       const pnr = String(
         flight?.pnr || ''
