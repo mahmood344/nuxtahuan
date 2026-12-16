@@ -15,14 +15,14 @@
     >
       <!-- Header -->
       <header
-  class="ticket-header flex flex-col gap-5 bg-blue-900 px-6 py-5 text-white md:flex-row md:items-center md:justify-between"
+  class="ticket-header flight-ticket-header flex flex-col gap-5 bg-blue-900 px-6 py-4 text-white md:flex-row md:items-center md:justify-between"
 >
         <div>
-          <p class="text-xs text-blue-100">
+          <p class="text-sm font-bold text-blue-100">
             بلیت الکترونیکی پرواز
           </p>
 
-          <h2 class="mt-1 text-xl font-black">
+          <h2 class="mt-1 text-2xl font-black text-white">
             {{ ticket.originName }}
             به
             {{ ticket.destinationName }}
@@ -30,30 +30,31 @@
         </div>
 
         <div
-          class="grid grid-cols-2 gap-x-8 gap-y-2 text-sm"
+          class="grid min-w-0 grid-cols-2 gap-x-5 gap-y-3"
         >
           <div>
-            <span class="text-blue-200">
+            <span class="block text-right text-base font-semibold text-blue-200">
               شماره قرارداد
             </span>
 
-            <p class="mt-1 font-bold">
+            <p class="mt-1 text-right text-xl font-black text-white" dir="ltr">
               {{ ticket.contractId }}
             </p>
           </div>
 
           <div>
-            <span class="text-blue-200">
+            <span class="text-base font-semibold text-blue-200">
               شماره بلیت
             </span>
 
             <p
               dir="ltr"
-              class="mt-1 font-mono font-bold"
+              class="mt-1 break-all font-mono text-xl font-black text-white"
             >
               {{ ticket.ticketNo }}
             </p>
           </div>
+
         </div>
 
         <div
@@ -78,12 +79,12 @@
           class="border-b border-blue-100 p-6 lg:col-span-3 lg:border-b-0 lg:border-l"
         >
           <h3
-            class="mb-5 text-sm font-bold text-blue-900"
+            class="mb-4 text-lg font-black text-blue-900"
           >
             اطلاعات پرواز
           </h3>
 
-          <dl class="space-y-4 text-sm">
+          <dl class="space-y-3 text-base">
             <div
               class="flex items-center justify-between gap-4"
             >
@@ -152,7 +153,7 @@
 
               <dd
                 dir="ltr"
-                class="rounded-lg bg-blue-50 px-3 py-1 font-mono font-black text-blue-900"
+                class="font-mono text-lg font-black text-blue-900"
               >
                 {{ ticket.pnr }}
               </dd>
@@ -166,9 +167,22 @@
               </dt>
 
               <dd
-                class="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700"
+                class="text-base font-bold text-emerald-700"
               >
                 {{ getStatusTitle(ticket.status) }}
+              </dd>
+            </div>
+            <div class="flex items-center justify-between gap-4">
+              <dt class="text-slate-500">تاریخ رزرو</dt>
+              <dd dir="ltr" class="font-bold text-slate-900">
+                {{ formatBookingDate(issueDate) }}
+              </dd>
+            </div>
+
+            <div class="flex items-center justify-between gap-4">
+              <dt class="text-slate-500">ساعت رزرو</dt>
+              <dd dir="ltr" class="font-bold text-slate-900">
+                {{ issueTime || '-' }}
               </dd>
             </div>
           </dl>
@@ -189,14 +203,14 @@
   </p>
 
   <p
-    class="mt-2 text-sm font-semibold text-slate-700"
+    class="mt-2 text-lg font-semibold text-slate-700"
   >
     {{ ticket.originName }}
   </p>
 
   <p
     v-if="ticket.originAirportName"
-    class="mt-1 max-w-[180px] text-[10px] leading-4 text-slate-500"
+    class="mt-1 max-w-[180px] text-sm leading-5 text-slate-500"
   >
     {{ ticket.originAirportName }}
   </p>
@@ -237,14 +251,14 @@
   </p>
 
   <p
-    class="mt-2 text-sm font-semibold text-slate-700"
+    class="mt-2 text-lg font-semibold text-slate-700"
   >
     {{ ticket.destinationName }}
   </p>
 
   <p
     v-if="ticket.destinationAirportName"
-    class="mt-1 max-w-[180px] text-[10px] leading-4 text-slate-500"
+    class="mt-1 max-w-[180px] text-sm leading-5 text-slate-500"
   >
     {{ ticket.destinationAirportName }}
   </p>
@@ -255,37 +269,60 @@
             class="mt-8 grid grid-cols-1 gap-4 rounded-2xl bg-slate-50 p-5 sm:grid-cols-3"
           >
             <div class="text-center">
-              <p class="text-xs text-slate-500">
+              <p class="text-sm text-slate-500">
                 تاریخ پرواز
               </p>
 
               <p
-                class="mt-2 font-bold text-slate-900"
+                class="mt-2 text-lg font-bold text-slate-900"
               >
                 {{ ticket.departurePersianDate }}
               </p>
             </div>
 
             <div class="text-center">
-              <p class="text-xs text-slate-500">
+              <p class="text-sm text-slate-500">
+                روز پرواز
+              </p>
+
+              <p class="mt-2 text-lg font-bold text-slate-900">
+                {{ getFlightWeekday(ticket.departureDate, ticket.flight?.depDate) }}
+              </p>
+            </div>
+
+            <div class="text-center">
+              <p class="text-sm text-slate-500">
                 ساعت حرکت
               </p>
 
               <p
                 dir="ltr"
-                class="mt-2 font-bold text-slate-900"
+                class="mt-2 text-lg font-bold text-slate-900"
               >
                 {{ ticket.departureTime }}
               </p>
             </div>
 
             <div class="text-center">
-              <p class="text-xs text-slate-500">
+              <p class="text-sm text-slate-500">
+                ساعت ورود
+              </p>
+
+              <p
+                dir="ltr"
+                class="mt-2 text-lg font-bold text-slate-900"
+              >
+                {{ String(ticket.flight?.arrTime ?? '').trim().slice(0, 5) || '-' }}
+              </p>
+            </div>
+
+            <div class="text-center">
+              <p class="text-sm text-slate-500">
                 نوع سفر
               </p>
 
               <p
-                class="mt-2 font-bold text-slate-900"
+                class="mt-2 text-lg font-bold text-slate-900"
               >
                 {{
                   ticket.journeyType ===
@@ -293,6 +330,19 @@
                     ? 'داخلی'
                     : 'خارجی'
                 }}
+              </p>
+            </div>
+
+            <div class="text-center">
+              <p class="text-sm text-slate-500">
+                تایپ هواپیما
+              </p>
+
+              <p
+                dir="ltr"
+                class="mt-2 text-lg font-bold text-slate-900"
+              >
+                {{ String(ticket.flight?.airplaneType ?? '').trim() || '-' }}
               </p>
             </div>
           </div>
@@ -337,10 +387,10 @@
             </div>
 
            <div v-if="ticket.nationalCode && ticket.nationalCode !== '-'">
-  <dt class="text-xs text-blue-950/70">
+  <dt class="text-sm font-semibold text-blue-950/70">
     کد ملی
   </dt>
-  <dd dir="ltr" class="mt-1 text-left font-bold text-blue-950">
+  <dd dir="ltr" class="mt-1 text-left font-mono text-xl font-black text-blue-950">
     {{ ticket.nationalCode }}
   </dd>
 </div>
@@ -565,7 +615,35 @@ type PrintableTicket = {
 
 defineProps<{
   tickets: PrintableTicket[]
+  issueDate?: string | null
+  issueTime?: string | null
 }>()
+
+// تاریخ رزرو از قرارداد خوانده می‌شود، نه از تاریخ حرکت یا پاسخ ETR.
+const formatBookingDate = (value?: string | null): string => {
+  const dateOnly = String(value || '').trim().slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOnly)) return '-'
+  const date = new Date(`${dateOnly}T00:00:00Z`)
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== dateOnly) return '-'
+  return new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    timeZone: 'UTC'
+  }).format(date)
+}
+
+// روز هفته از تاریخ حرکت همان پرواز، بدون جابه‌جایی منطقه زمانی.
+const getFlightWeekday = (departureDate: unknown, fallbackDate: unknown): string => {
+  for (const value of [departureDate, fallbackDate]) {
+    const dateOnly = String(value ?? '').trim().slice(0, 10)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOnly)) continue
+    const date = new Date(`${dateOnly}T00:00:00Z`)
+    if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== dateOnly) continue
+    return new Intl.DateTimeFormat('fa-IR', { weekday: 'long', timeZone: 'UTC' }).format(date)
+  }
+  return '-'
+}
 
 const formatPrice = (
   value: number | string

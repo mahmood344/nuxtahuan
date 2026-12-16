@@ -1,5 +1,5 @@
 <script setup>
-import {computed,ref,watch,nextTick} from 'vue'
+import {computed,ref,watch,nextTick,onBeforeUnmount} from 'vue'
 import { useRoute } from '#app'
 import moment from 'moment-jalaali'
 import { useFlightStore } from '~/stores/flights'
@@ -128,6 +128,206 @@ const previousPassengersLoading = ref(false)
 const previousPassengersError = ref('')
 const previousPassengers = ref([])
 const selectedPassengerFormIndex = ref(null)
+
+// جست‌وجوی اختصاصی مسافران شرکت شماره ۱؛ مستقل از لیست مسافران سابق.
+const contractPassengerUserCookie = useCookie('user_data')
+const contractPassengerToken = useCookie('token')
+const canSearchContractPassengers = computed(() => {
+  let user = flightStore.userData || contractPassengerUserCookie.value
+  if (typeof user === 'string') {
+    try { user = JSON.parse(user) } catch { user = null }
+  }
+  return Boolean(
+    flightStore.isLoggedIn &&
+    contractPassengerToken.value &&
+    Number(user?.companyId) === 1
+  )
+})
+
+const contractPassengerSearchFields = [
+  { key: 'firstName', label: 'نام', placeholder: 'نام فارسی یا انگلیسی' },
+  { key: 'lastName', label: 'نام خانوادگی', placeholder: 'نام خانوادگی فارسی یا انگلیسی' },
+  { key: 'nationalCode', label: 'کد ملی', placeholder: 'کد ملی مسافر' },
+]
+const emptyContractPassengerSearchInputs = () => ({ firstName: '', lastName: '', nationalCode: '' })
+const contractPassengerSearchIndex = ref(null)
+const contractPassengerSearchExpandedIndex = ref(null)
+const contractPassengerSearchModal = ref(false)
+const contractPassengerSearchDialog = ref(null)
+const contractPassengerSearchInputs = ref(emptyContractPassengerSearchInputs())
+const contractPassengerSearchResults = ref([])
+const contractPassengerSearchLoading = ref(false)
+const contractPassengerSearchError = ref('')
+const contractPassengerSearchCompleted = ref(false)
+let contractPassengerSearchTimer = null
+let contractPassengerSearchController = null
+let contractPassengerSearchVersion = 0
+let contractPassengerSearchTarget = null
+
+function cancelContractPassengerSearch() {
+  contractPassengerSearchVersion += 1
+  if (contractPassengerSearchTimer !== null) clearTimeout(contractPassengerSearchTimer)
+  contractPassengerSearchTimer = null
+  contractPassengerSearchController?.abort()
+  contractPassengerSearchController = null
+}
+
+function resetContractPassengerSearch() {
+  cancelContractPassengerSearch()
+  contractPassengerSearchModal.value = false
+  contractPassengerSearchIndex.value = null
+  contractPassengerSearchTarget = null
+  contractPassengerSearchInputs.value = emptyContractPassengerSearchInputs()
+  contractPassengerSearchResults.value = []
+  contractPassengerSearchLoading.value = false
+  contractPassengerSearchError.value = ''
+  contractPassengerSearchCompleted.value = false
+}
+
+function closeContractPassengerSearchAccordion() {
+  contractPassengerSearchExpandedIndex.value = null
+  resetContractPassengerSearch()
+}
+
+function toggleContractPassengerSearchAccordion(index) {
+  if (!canSearchContractPassengers.value || !passengers.value[index]) return
+
+  if (contractPassengerSearchExpandedIndex.value === index) {
+    closeContractPassengerSearchAccordion()
+    return
+  }
+
+  resetContractPassengerSearch()
+  contractPassengerSearchExpandedIndex.value = index
+}
+
+function normalizeContractPassengerSearch(field, value) {
+  const text = String(extractValue(value) ?? '')
+  if (field !== 'nationalCode') return text
+  return text.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+    .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
+    .replace(/[^0-9]/g, '')
+    .slice(0, 10)
+}
+
+function onContractPassengerSearchInput(index, field, event) {
+  // از ارسال عبارت ناقص در هنگام ترکیب حروف جلوگیری می‌شود.
+  if (event?.isComposing) return
+  if (!canSearchContractPassengers.value || !passengers.value[index]) return
+  if (contractPassengerSearchExpandedIndex.value !== index) return
+  if (!contractPassengerSearchFields.some(item => item.key === field)) return
+  cancelContractPassengerSearch()
+  contractPassengerSearchIndex.value = index
+  contractPassengerSearchTarget = passengers.value[index]
+  const value = normalizeContractPassengerSearch(field, event)
+  if (event?.target && event.target.value !== value) event.target.value = value
+  // API فقط یک عبارت می‌پذیرد؛ هر بار ورودی فعال جست‌وجو می‌شود.
+  contractPassengerSearchInputs.value = { ...emptyContractPassengerSearchInputs(), [field]: value }
+  contractPassengerSearchResults.value = []
+  contractPassengerSearchError.value = ''
+  contractPassengerSearchCompleted.value = false
+  contractPassengerSearchLoading.value = false
+  const query = value.trim()
+  if (query.length < 3) return
+
+  const version = contractPassengerSearchVersion
+  const target = contractPassengerSearchTarget
+  contractPassengerSearchLoading.value = true
+  contractPassengerSearchTimer = setTimeout(async () => {
+    contractPassengerSearchTimer = null
+    if (!isCurrentContractPassengerSearch(version, index, target)) return
+    const controller = new AbortController()
+    contractPassengerSearchController = controller
+    // مودال هم‌زمان با ارسال درخواست باز می‌شود، نه هنگام تایپ یا قبل از debounce.
+    const openingModal = !contractPassengerSearchModal.value
+    contractPassengerSearchModal.value = true
+    if (openingModal) {
+      nextTick(() => {
+        if (!isCurrentContractPassengerSearch(version, index, target)) return
+        const input = contractPassengerSearchDialog.value?.querySelector(`[data-contract-search-field="${field}"] input`)
+        input?.focus()
+        if (input && typeof input.setSelectionRange === 'function') {
+          input.setSelectionRange(input.value.length, input.value.length)
+        }
+      })
+    }
+    try {
+      const response = await $fetch(
+        `https://api.ahuan.ir/api/Contract/passengers/search/${encodeURIComponent(query)}`,
+        {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${contractPassengerToken.value}` },
+          signal: controller.signal,
+          retry: 0,
+        }
+      )
+      if (!isCurrentContractPassengerSearch(version, index, target)) return
+      const result = unwrapApiResponse(response)
+      if (!Array.isArray(result)) throw new Error('پاسخ جست‌وجوی مسافر معتبر نیست.')
+      contractPassengerSearchResults.value = result
+      contractPassengerSearchCompleted.value = true
+    } catch (error) {
+      if (!isCurrentContractPassengerSearch(version, index, target)) return
+      const status = Number(error?.statusCode || error?.response?.status)
+      contractPassengerSearchError.value = status === 401 || status === 403
+        ? 'دسترسی به جست‌وجوی مسافران مجاز نیست.'
+        : 'جست‌وجوی مسافران با خطا مواجه شد. دوباره تلاش کنید.'
+    } finally {
+      if (isCurrentContractPassengerSearch(version, index, target)) {
+        contractPassengerSearchLoading.value = false
+        contractPassengerSearchController = null
+      }
+    }
+  }, 500)
+}
+
+function isCurrentContractPassengerSearch(version, index, target) {
+  return canSearchContractPassengers.value &&
+    version === contractPassengerSearchVersion &&
+    index === contractPassengerSearchIndex.value &&
+    target === passengers.value[index]
+}
+
+function displayContractPassengerNationalCode(item) {
+  const code = String(item?.codeMelli || item?.nationalCode || '').trim()
+  return code || '-'
+}
+
+function addContractSearchPassenger(index, item) {
+  if (!canSearchContractPassengers.value ||
+      !contractPassengerSearchModal.value ||
+      contractPassengerSearchIndex.value !== index ||
+      contractPassengerSearchTarget !== passengers.value[index] ||
+      !contractPassengerSearchResults.value.includes(item)) return
+
+  // استفاده از نگاشت فعلی، بدون تغییر تعداد یا نوع مسافران رزرو.
+  selectedPassengerFormIndex.value = index
+  selectPreviousPassenger(item)
+  const target = passengers.value[index]
+  target.countryCode = target.nationality === 'IR' ? 'IR' : ''
+  if (target.nationality === 'FOREIGN' && isInternationalFlight.value) loadCountries()
+
+  // جست‌وجوی فارسی مجاز است، ولی نام درج‌شده روی بلیت پرواز باید لاتین باشد.
+  if (!isBusBooking.value && !isHotelBooking.value) {
+    const firstName = normalizeSpaces(item?.fName || item?.firstName || '')
+    const lastName = normalizeSpaces(item?.lName || item?.lastName || '')
+    if (firstName && !isValidLatinName(firstName)) {
+      target.firstName = ''
+      target.errors.firstName = 'نام لاتین مطابق مدرک هویتی وارد شود'
+    }
+    if (lastName && !isValidLatinName(lastName)) {
+      target.lastName = ''
+      target.errors.lastName = 'نام خانوادگی لاتین مطابق مدرک هویتی وارد شود'
+    }
+  }
+  closeContractPassengerSearchAccordion()
+}
+
+// هنگام تغییر مسافران، خروج از حساب یا تغییر توکن، نتایج قبلی باقی نمانند.
+watch(passengers, closeContractPassengerSearchAccordion, { flush: 'sync' })
+watch([canSearchContractPassengers, contractPassengerToken], closeContractPassengerSearchAccordion, { flush: 'sync' })
+onBeforeUnmount(closeContractPassengerSearchAccordion)
+
 function onPassportIssueDayChange(passenger,value){
   passenger.passportIssueDate.day=
     onlyNumbers(extractValue(value)).slice(0,2)
@@ -1449,7 +1649,54 @@ defineExpose({
         <div class="order-2 my-2 hidden w-px self-stretch bg-gray-100 md:block"></div>
 
         <div class="order-3 flex flex-grow flex-col justify-between">
-          <div class="mb-6 flex justify-end">
+          <div v-if="canSearchContractPassengers" class="mb-6 min-w-0">
+            <div class="flex flex-wrap items-center justify-end gap-2">
+              <UiBaseButton
+                type="button"
+                :label="contractPassengerSearchExpandedIndex === index ? 'بستن جست‌وجوی مسافران سابق' : 'جست‌وجوی مسافران سابق'"
+                variant="outline"
+                color="primary"
+                :aria-expanded="contractPassengerSearchExpandedIndex === index"
+                class="!rounded-full border-primary px-5 py-2 text-xs text-primary transition-colors hover:bg-primary/5"
+                @click="toggleContractPassengerSearchAccordion(index)"
+              />
+            </div>
+
+            <Transition name="contract-search-accordion">
+              <div v-if="contractPassengerSearchExpandedIndex === index" class="contract-search-accordion">
+                <div class="contract-search-accordion-inner">
+                  <div class="mt-3 min-w-0 rounded-2xl border border-gray-200 p-4">
+                    <div v-if="contractPassengerSearchIndex === index" class="mb-4 flex justify-end">
+                      <UiBaseButton
+                        type="button"
+                        label="پاک کردن"
+                        variant="outline"
+                        color="primary"
+                        class="!rounded-full px-3 py-1 text-xs"
+                        @click="resetContractPassengerSearch"
+                      />
+                    </div>
+                    <div class="contract-passenger-search-fields grid grid-cols-1 gap-3 md:grid-cols-3">
+                      <UiBaseInput
+                        v-for="field in contractPassengerSearchFields"
+                        :key="field.key"
+                        :model-value="contractPassengerSearchIndex === index ? contractPassengerSearchInputs[field.key] : ''"
+                        :label="field.label"
+                        :placeholder="field.placeholder"
+                        :rtl="true"
+                        :inputmode="field.key === 'nationalCode' ? 'numeric' : 'text'"
+                        :maxlength="field.key === 'nationalCode' ? 10 : undefined"
+                        autocomplete="off"
+                        class="min-w-0"
+                        @update:model-value="onContractPassengerSearchInput(index, field.key, $event)"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </Transition>
+          </div>
+          <div v-else class="mb-6 flex justify-end">
             <UiBaseButton
   label="انتخاب از مسافران سابق"
   variant="outline"
@@ -1729,6 +1976,109 @@ defineExpose({
         </div>
       </div>
     </div>
+    <Teleport to="body">
+      <Transition name="passenger-modal">
+        <div
+          v-if="canSearchContractPassengers && contractPassengerSearchModal"
+          class="fixed inset-0 z-[1000] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[1px]"
+          dir="rtl"
+          @click.self="resetContractPassengerSearch"
+          @keydown.esc.stop="resetContractPassengerSearch"
+        >
+          <div
+            ref="contractPassengerSearchDialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="نتایج جست‌وجوی مسافران سابق"
+            class="flex max-h-[85vh] w-full max-w-5xl min-w-0 flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+          >
+            <div class="flex shrink-0 items-center justify-between gap-3 border-b border-gray-200 px-5 py-4">
+              <div class="min-w-0">
+                <h2 class="text-base font-black text-blue-900 md:text-lg">نتایج جست‌وجوی مسافران سابق</h2>
+                <p v-if="passengers[contractPassengerSearchIndex]?.label" class="mt-1 text-xs text-gray-500">
+                  انتخاب برای {{ passengers[contractPassengerSearchIndex].label }}
+                </p>
+              </div>
+              <UiBaseButton
+                type="button"
+                label="×"
+                aria-label="بستن"
+                variant="outline"
+                color="primary"
+                class="!h-9 !w-9 shrink-0 !rounded-full !p-0 text-2xl"
+                @click="resetContractPassengerSearch"
+              />
+            </div>
+            <div class="shrink-0 border-b border-gray-100 p-4 md:p-5">
+              <div class="contract-passenger-search-fields grid grid-cols-1 gap-2 md:grid-cols-3">
+                <div v-for="field in contractPassengerSearchFields" :key="field.key" :data-contract-search-field="field.key" class="min-w-0">
+                  <UiBaseInput
+                    :model-value="contractPassengerSearchInputs[field.key]"
+                    :label="field.label"
+                    :placeholder="field.placeholder"
+                    :rtl="true"
+                    :inputmode="field.key === 'nationalCode' ? 'numeric' : 'text'"
+                    :maxlength="field.key === 'nationalCode' ? 10 : undefined"
+                    autocomplete="off"
+                    @update:model-value="onContractPassengerSearchInput(contractPassengerSearchIndex, field.key, $event)"
+                  />
+                </div>
+              </div>
+              <p class="mt-2 text-xs text-gray-500">برای دقیق‌تر شدن نتایج، عبارت جست‌وجو را ادامه دهید.</p>
+            </div>
+            <div class="min-h-0 flex-1 overflow-y-auto p-4 md:p-5" aria-live="polite">
+              <div v-if="contractPassengerSearchLoading" class="flex min-h-[180px] items-center justify-center gap-2 rounded-xl bg-white py-5 text-sm text-gray-600">
+                <span class="h-5 w-5 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" aria-hidden="true"></span>
+                در حال جست‌وجو...
+              </div>
+              <p v-else-if="contractPassengerSearchError" role="alert" class="rounded-xl bg-red-50 p-3 text-xs text-red-700">
+                {{ contractPassengerSearchError }}
+              </p>
+              <div v-else-if="contractPassengerSearchResults.length" class="min-w-0">
+                <p class="mb-2 text-xs font-medium text-gray-600">{{ contractPassengerSearchResults.length }} نتیجه یافت شد</p>
+                <div class="max-h-[45vh] overflow-auto rounded-xl border border-gray-200 bg-white">
+                  <table class="hidden w-full border-collapse text-center text-xs md:table">
+                    <thead class="sticky top-0 z-10 bg-slate-100 text-gray-700">
+                      <tr>
+                        <th class="px-3 py-3">نام و نام خانوادگی</th>
+                        <th class="px-3 py-3 whitespace-nowrap">کد ملی</th>
+                        <th class="px-3 py-3 whitespace-nowrap">تاریخ تولد</th>
+                        <th class="px-3 py-3">جنسیت</th>
+                        <th class="px-3 py-3">عملیات</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="(item, resultIndex) in contractPassengerSearchResults" :key="resultIndex" class="border-t border-gray-100 hover:bg-blue-50">
+                        <td dir="auto" class="px-3 py-3 font-medium text-gray-800">{{ item.fName || item.firstName || '-' }} {{ item.lName || item.lastName || '' }}</td>
+                        <td dir="ltr" class="px-3 py-3 whitespace-nowrap text-gray-600">{{ displayContractPassengerNationalCode(item) }}</td>
+                        <td dir="ltr" class="px-3 py-3 whitespace-nowrap text-gray-600">{{ formatPreviousPassengerBirthDate(item.birthDate, normalizePassengerNationality(item.nationality)) }}</td>
+                        <td class="px-3 py-3 text-gray-600">{{ getPreviousPassengerGenderTitle(item.gender) }}</td>
+                        <td class="px-3 py-3">
+                          <UiBaseButton type="button" label="افزودن" variant="filled" color="primary" class="!rounded-lg px-3 py-2 text-xs whitespace-nowrap" @click="addContractSearchPassenger(contractPassengerSearchIndex, item)" />
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <div class="divide-y divide-gray-100 md:hidden">
+                    <div v-for="(item, resultIndex) in contractPassengerSearchResults" :key="resultIndex" class="space-y-2 p-3 text-xs">
+                      <p dir="auto" class="font-bold text-gray-800">{{ item.fName || item.firstName || '-' }} {{ item.lName || item.lastName || '' }}</p>
+                      <div class="flex flex-wrap gap-x-4 gap-y-2 text-gray-600">
+                        <span>کد ملی: <bdi dir="ltr">{{ displayContractPassengerNationalCode(item) }}</bdi></span>
+                        <span>تولد: <bdi dir="ltr">{{ formatPreviousPassengerBirthDate(item.birthDate, normalizePassengerNationality(item.nationality)) }}</bdi></span>
+                        <span>{{ getPreviousPassengerGenderTitle(item.gender) }}</span>
+                      </div>
+                      <UiBaseButton type="button" label="افزودن" variant="filled" color="primary" class="w-full !rounded-lg py-2 text-xs" @click="addContractSearchPassenger(contractPassengerSearchIndex, item)" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <p v-else-if="contractPassengerSearchCompleted" class="rounded-xl bg-white p-8 text-center text-sm text-gray-500">مسافری با این عبارت یافت نشد.</p>
+              <p v-else class="rounded-xl bg-white p-8 text-center text-sm text-gray-500">برای جست‌وجو حداقل ۳ کاراکتر وارد کنید.</p>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
  <Teleport to="body">
   <Transition name="passenger-modal">
     <div
@@ -2004,6 +2354,41 @@ defineExpose({
   </div>
 </template>
 <style scoped>
+/* فقط آکاردئون جست‌وجوی مسافران سابق */
+.contract-search-accordion {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.contract-search-accordion-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.contract-search-accordion-enter-active,
+.contract-search-accordion-leave-active {
+  transition: grid-template-rows 240ms ease, opacity 200ms ease;
+}
+
+.contract-search-accordion-enter-from,
+.contract-search-accordion-leave-to {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .contract-search-accordion-enter-active,
+  .contract-search-accordion-leave-active {
+    transition: none;
+  }
+}
+
+.contract-passenger-search-fields :deep(input::placeholder) {
+  font-size: 11px !important;
+}
+
 .passenger-modal-enter-active,
 .passenger-modal-leave-active {
   transition: opacity 0.2s ease;

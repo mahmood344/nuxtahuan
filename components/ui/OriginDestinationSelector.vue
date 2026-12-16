@@ -8,7 +8,7 @@
 
     class="route-selector-container flex w-full justify-center"
 
-    :class="compact ? 'p-0' : 'p-4'"
+    :class="[compact ? 'p-0' : 'p-4', { 'flight-route': !isBus }]"
 
   >
 
@@ -24,6 +24,7 @@
 
       <div class="relative h-full min-w-0 flex-1 group">
 
+        <div class="route-field-shell h-full w-full min-w-0">
         <label
 
           class="route-label absolute -top-3 z-20 whitespace-nowrap bg-white text-gray-400"
@@ -80,7 +81,7 @@
 
             autocomplete="off"
 
-            :placeholder="compact ? 'مبدا' : 'مبدا را تایپ کنید'"
+            :placeholder="compact ? 'مبدا' : 'مبدا'"
             class="mr-2 h-full w-full min-w-0 bg-transparent text-[13px] text-gray-700 outline-none placeholder:text-gray-400"
             :class="{ 'font-bold': isBus }"
             @focus="openMabda"
@@ -94,11 +95,13 @@
           />
 
         </div>
+        </div>
 
 
 
         <!-- پیشنهادهای مبدا -->
 
+        <Transition name="route-accordion" :css="!isBus">
         <div
 
           v-if="isMabdaOpen"
@@ -202,6 +205,7 @@
           </div>
 
         </div>
+        </Transition>
 
       </div>
 
@@ -247,6 +251,7 @@
 
       <div class="relative h-full min-w-0 flex-1 group">
 
+        <div class="route-field-shell h-full w-full min-w-0">
         <label
 
           class="route-label absolute -top-3 z-20 whitespace-nowrap bg-white text-gray-400"
@@ -303,7 +308,7 @@
 
             autocomplete="off"
 
-            :placeholder="compact ? 'مقصد' : 'مقصد را تایپ کنید'"
+            :placeholder="compact ? 'مقصد' : 'مقصد'"
             class="mr-2 h-full w-full min-w-0 bg-transparent text-[13px] text-gray-700 outline-none placeholder:text-gray-400"
             :class="{ 'font-bold': isBus }"
             @focus="openMaghsad"
@@ -317,11 +322,13 @@
           />
 
         </div>
+        </div>
 
 
 
         <!-- پیشنهادهای مقصد -->
 
+        <Transition name="route-accordion" :css="!isBus">
         <div
 
           v-if="isMaghsadOpen"
@@ -425,6 +432,7 @@
           </div>
 
         </div>
+        </Transition>
 
       </div>
 
@@ -1186,6 +1194,7 @@ function selectMaghsad(city) {
 
 
 
+
   clearTimeout(maghsadTimer)
 
   maghsadRequestId++
@@ -1488,9 +1497,12 @@ watch(
 
   ],
 
-  async ([code, type]) => {
+  async ([code, type], previous) => {
 
     const requestId = ++mabdaResolveId
+
+    // هنگام تغییر نوع پرواز در هر دو جهت، کد قبلی دوباره بازیابی نشود.
+    if (!isBus.value && ((previous?.[1] === 'domestic' && type === 'international') || (previous?.[1] === 'international' && type === 'domestic'))) return
 
 
 
@@ -1551,9 +1563,12 @@ watch(
 
   ],
 
-  async ([code, type]) => {
+  async ([code, type], previous) => {
 
     const requestId = ++maghsadResolveId
+
+    // هنگام تغییر نوع پرواز در هر دو جهت، کد قبلی دوباره بازیابی نشود.
+    if (!isBus.value && ((previous?.[1] === 'domestic' && type === 'international') || (previous?.[1] === 'international' && type === 'domestic'))) return
 
 
 
@@ -1603,7 +1618,7 @@ watch(
 
   () => [props.sendFlightType, props.source, busPopular.value],
 
-  async ([type]) => {
+  async ([type], previous) => {
 
     clearTimeout(mabdaTimer)
 
@@ -1622,6 +1637,22 @@ watch(
     isMaghsadOpen.value = false
 
 
+
+    // تغییر داخلی به خارجی یا برعکس: پاک کردن ورودی‌ها و مقادیر والد.
+    if (!isBus.value && ((previous?.[0] === 'domestic' && type === 'international') || (previous?.[0] === 'international' && type === 'domestic'))) {
+      mabdaResolveId++
+      maghsadResolveId++
+      mabda.value = null
+      maghsad.value = null
+      searchMabda.value = ''
+      searchMaghsad.value = ''
+      mabdaCities.value = []
+      maghsadCities.value = []
+      loadingMabda.value = false
+      loadingMaghsad.value = false
+      emit('update:mabda', null)
+      emit('update:maghsad', null)
+    }
 
     if (!isBus.value && type === 'international') {
 
@@ -1730,6 +1761,7 @@ onUnmounted(() => {
 .route-selector-container {
 
   container-type: inline-size;
+  container-name: route-selector-outer;
 
 }
 
@@ -1861,7 +1893,7 @@ onUnmounted(() => {
 
 
 
-@container (max-width: 280px) {
+@container route-selector-outer (max-width: 280px) {
 
   .route-field {
 
@@ -1891,6 +1923,81 @@ onUnmounted(() => {
 
   }
 
+}
+
+/* عرض کامل لیست فرودگاه‌ها در پرواز داخلی و خارجی، فقط در موبایل */
+@media (max-width: 767px) {
+  /* هر دو لیست به خود کادر مشترک متصل هستند، نه به نیمهٔ مبدأ یا مقصد. */
+  .flight-route .route-selector > .group {
+    position: static;
+  }
+
+  /* محل label و input مانند قبل در همان نیمه باقی می‌ماند. */
+  .flight-route .route-field-shell {
+    position: relative;
+  }
+
+  .flight-route .route-selector > .group > .custom-dropdown {
+    position: absolute;
+    inset-inline: -1px;
+    top: calc(100% + 8px);
+    width: auto;
+    max-width: none;
+    box-sizing: border-box;
+    overflow-x: hidden;
+  }
+
+  .flight-route .city-item .flex-col {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .flight-route .city-item .flex-col > span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.7;
+  }
+}
+
+/* باز و بسته شدن آکاردئونیِ لیست فرودگاه‌ها؛ فقط در پرواز */
+.route-accordion-enter-active {
+  transition: clip-path 220ms ease-out, opacity 220ms ease-out;
+  pointer-events: none;
+}
+
+.route-accordion-leave-active {
+  transition: clip-path 160ms ease-in, opacity 160ms ease-in;
+  pointer-events: none;
+}
+
+.route-accordion-enter-from,
+.route-accordion-leave-to {
+  clip-path: inset(0 0 100% 0);
+  opacity: 0;
+}
+
+.route-accordion-enter-to,
+.route-accordion-leave-from {
+  clip-path: inset(0 0 0 0);
+  opacity: 1;
+}
+
+/* در انتقال مبدأ به مقصد، ابتدا لیست مبدأ جمع شود. */
+.flight-route .route-selector:has(> .group:first-child > .route-accordion-leave-active)
+  > .group:last-child > .route-accordion-enter-active {
+  transition-delay: 160ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-accordion-enter-active,
+  .route-accordion-leave-active,
+  .flight-route .route-selector:has(> .group:first-child > .route-accordion-leave-active)
+    > .group:last-child > .route-accordion-enter-active {
+    transition-duration: 0ms;
+    transition-delay: 0ms;
+  }
 }
 
 </style>
