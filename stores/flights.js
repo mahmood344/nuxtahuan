@@ -1416,7 +1416,7 @@ airportLoading:{},
     website: 'https://crs.kishairlines.ir'
   },
   {
-    code: 'JI',
+    code: 'J1',
     name: 'معراج',
     logo: '/imgs/flight/airlines/meraj.png',
     website: 'https://ra.merajairlines.ir'

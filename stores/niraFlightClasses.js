@@ -5286,7 +5286,7 @@ export const NIRA_FLIGHT_CLASSES = [
         "cabinType": "PremiumFirst"
       },
       {
-        "flightClassCode": "JI",
+        "flightClassCode": "J1",
         "cabinClassCode": "P",
         "cabinType": "PremiumFirst"
       },
