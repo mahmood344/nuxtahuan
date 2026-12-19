@@ -3996,7 +3996,7 @@ const airlineOfficeCodes = [
   { code: 'I3', username: 'THR155' },
   { code: 'W5', username: 'THR0498' },
   { code: 'Y9', username: 'THR100' },
-  { code: 'J1', username: 'THR158' },
+  { code: 'JI', username: 'THR158' },
   { code: 'QB', username: 'THR166' },
   { code: 'HH', username: 'THR168' },
   { code: 'EP', username: 'THR100' },
@@ -5800,9 +5800,35 @@ function downloadAirlineTicket(row) {
     return
   }
 
-  const ticketNo = String(
-    row?.ticketNumber || ''
-  ).trim()
+  // تمام بلیت‌های همین پرواز، ایرلاین و PNR؛ رفت و برگشت مخلوط نشوند.
+  const sameFlightRows = ticketRows.value.filter(item =>
+    item.flightIndex === row.flightIndex &&
+    String(item.airlineCode || item.flight?.airlineIataCode || '').trim().toUpperCase() === airlineCode
+  )
+  const sameBookingRows = sameFlightRows.filter(item =>
+    String(item.pnr || item.flight?.pnr || '').trim().toUpperCase() === pnr.toUpperCase()
+  )
+
+  // اگر همه ردیف‌های پرواز به همین PNR تعلق دارند، شماره‌های ثبت‌شده
+  // در پاسخ صدور نیرا را هم لحاظ کن (حتی اگر ticketNumber روی پرواز null باشد).
+  const flightPnr = String(row.flight?.pnr || '').trim().toUpperCase()
+  const issueEntries = normalizeFlightProvider(row.provider || row.flight?.flightSupplier) === 'NIRA' &&
+    flightPnr === pnr.toUpperCase() &&
+    sameFlightRows.every(item =>
+      String(item.pnr || item.flight?.pnr || '').trim().toUpperCase() === pnr.toUpperCase()
+    )
+    ? getFlightTicketEntries(row.flight)
+    : []
+
+  const ticketNo = [...new Set([
+    ...sameBookingRows.map(item => item.ticketNumber),
+    ...issueEntries.map(item => item.ticketNumber),
+    row.ticketNumber
+  ].flatMap(value => String(value || '').split(','))
+    .map(value => value.trim())
+    .filter(Boolean))]
+    .map(value => encodeURIComponent(value))
+    .join(',')
 
   if (!ticketNo) {
     toast.error('شماره بلیط یافت نشد.')
@@ -5819,12 +5845,15 @@ function downloadAirlineTicket(row) {
     return
   }
 
-  const url =
-    `${website}/TicketPrint.aspx` +
-    `?PNR=${encodeURIComponent(pnr)}` +
-    `&TicketNo=${encodeURIComponent(ticketNo)}` +
-    `&OC=${encodeURIComponent(oc)}` +
-    `&lang=FA`
+  const url = airlineCode === 'I3'
+    ? `${website}/TicketPrint.aspx` +
+      `?TicketNo=${ticketNo}&lang=FA&ShortTicket=&TicketWithoutPrice=0` +
+      `&oc=${encodeURIComponent(oc)}&PNR=${encodeURIComponent(pnr)}`
+    : `${website}/TicketPrint.aspx` +
+      `?PNR=${encodeURIComponent(pnr)}` +
+      `&TicketNo=${ticketNo}` +
+      `&OC=${encodeURIComponent(oc)}` +
+      `&lang=FA`
 
   window.open(
     url,

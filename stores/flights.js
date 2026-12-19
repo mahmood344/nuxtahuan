@@ -1407,7 +1407,7 @@ airportLoading:{},
     code: 'W5',
     name: 'ماهان',
     logo: '/imgs/flight/airlines/mahan.png',
-    website: 'http://ra.ataair.ir'
+    website: 'https://res.mahanair.co.ir'
   },
   {
     code: 'Y9',
@@ -1416,10 +1416,10 @@ airportLoading:{},
     website: 'https://crs.kishairlines.ir'
   },
   {
-    code: 'J1',
+    code: 'JI',
     name: 'معراج',
     logo: '/imgs/flight/airlines/meraj.png',
-    website: 'http://ra.meraj.aero'
+    website: 'https://ra.merajairlines.ir'
   },
   {
     code: 'QB',
@@ -1443,7 +1443,7 @@ airportLoading:{},
     code: 'ZV',
     name: 'زاگرس',
     logo: '/imgs/flight/airlines/zagros.png',
-    website: 'http://ra.zagrosairlines.com'
+    website: 'https://ra.zagrosairlines.ir'
   },
   {
     code: 'NV',

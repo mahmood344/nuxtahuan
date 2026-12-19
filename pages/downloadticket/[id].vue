@@ -205,6 +205,8 @@
 
  <TicketPrintComponent
   :tickets="tickets"
+  :issue-date="contractData?.issueDate"
+  :issue-time="contractData?.issueTime"
  />
 </div>
 
