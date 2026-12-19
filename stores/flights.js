@@ -1416,7 +1416,7 @@ airportLoading:{},
     website: 'https://crs.kishairlines.ir'
   },
   {
-    code: 'JI',
+    code: 'J1',
     name: 'معراج',
     logo: '/imgs/flight/airlines/meraj.png',
     website: 'https://ra.merajairlines.ir'
@@ -1479,6 +1479,12 @@ airportLoading:{},
     code: 'PA',
     name: 'پارس‌ایر',
     logo: '/imgs/flight/airlines/parsair1.png',
+    website: 'https://ra.parsair.ir/'
+  },
+  {
+    code: 'IS',
+    name: 'سپهران',
+    logo: '/imgs/flight/airlines/sepehran.png',
     website: 'https://ra.parsair.ir/'
   }
 ],

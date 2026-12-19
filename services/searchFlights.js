@@ -1,7 +1,7 @@
 import { useFlightStore } from '../stores/flights.js'
 import { searchNiraFlightForAirline } from './providers/nira.js'
 import { searchParoFlights } from './providers/paro.js'
-
+import { searchSepehranFlights } from './providers/sepehran.js'
 // import {
 //   buildMahanAvailabilityPayload,
 //   searchMahanAvailability,
@@ -321,7 +321,7 @@ export async function searchAllProviders(searchParams){
   |--------------------------------------------------------------------------
   | DOMESTIC
   |--------------------------------------------------------------------------
-  | فقط NIRA + MAHAN
+  | فقط NIRA + SEPEHRAN
   |--------------------------------------------------------------------------
   */
 
@@ -384,7 +384,37 @@ export async function searchAllProviders(searchParams){
       task
     )
   }
+/*
+|--------------------------------------------------------------------------
+| SEPEHRAN
+|--------------------------------------------------------------------------
+*/
 
+const sepehranTask = (async () => {
+  try {
+    const flights = await withTimeout(
+      searchSepehranFlights(currentSearchParams),
+      15000
+    )
+
+    appendFlights(
+      flights,
+      'SEPEHRAN'
+    )
+
+  } catch (error) {
+    if (!isCurrentSearch()) {
+      return
+    }
+
+    console.error(
+      `خطای سپهران برای تاریخ ${date}:`,
+      error
+    )
+  }
+})()
+
+providerTasks.push(sepehranTask)
   /*
   |--------------------------------------------------------------------------
   | MAHAN
@@ -494,10 +524,10 @@ export async function searchAllProviders(searchParams){
     return[]
   }
 
-  // console.log(
-  //   `تمام نتایج جستجوی داخلی تاریخ ${date}:`,
-  //   allFlights
-  // )
+  console.log(
+    `تمام نتایج جستجوی داخلی تاریخ ${date}:`,
+    allFlights
+  )
 
   return sortFlights(
     allFlights

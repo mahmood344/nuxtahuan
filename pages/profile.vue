@@ -3996,7 +3996,7 @@ const airlineOfficeCodes = [
   { code: 'I3', username: 'THR155' },
   { code: 'W5', username: 'THR0498' },
   { code: 'Y9', username: 'THR100' },
-  { code: 'JI', username: 'THR158' },
+  { code: 'J1', username: 'THR158' },
   { code: 'QB', username: 'THR166' },
   { code: 'HH', username: 'THR168' },
   { code: 'EP', username: 'THR100' },
