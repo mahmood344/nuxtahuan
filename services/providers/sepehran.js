@@ -415,3 +415,148 @@ export async function searchSepehranFlights(params) {
 
   return flights
 }
+
+export async function getSepehranFlightFare(flight, params) {
+  const normalizeDate = date =>
+    String(date || '')
+      .trim()
+      .split('T')[0]
+      .replace(/\//g, '-')
+
+  const passengers = [
+    {
+      count: Number(params.adults || 1),
+      type: 'Adult'
+    },
+    {
+      count: Number(params.children || 0),
+      type: 'Child'
+    },
+    {
+      count: Number(params.infants || 0),
+      type: 'Infant'
+    }
+  ].filter(passenger => passenger.count > 0)
+
+  const flightIds = [
+    flight.isRoundTrip
+      ? flight.outboundOfferId
+      : flight.id
+  ]
+
+  const flightSteps = [
+    {
+      origins: [flight.origin],
+      destinations: [flight.destination],
+      departureDate: normalizeDate(flight.departure)
+    }
+  ]
+
+  /*
+   * Round Trip
+   */
+  if (flight.isRoundTrip) {
+    flightIds.push(flight.returnOfferId)
+
+    flightSteps.push({
+      origins: [flight.returnOrigin],
+      destinations: [flight.returnDestination],
+      departureDate: normalizeDate(
+        flight.returnDeparture
+      )
+    })
+  }
+
+  if (flightIds.some(id => !id)) {
+    throw new Error(
+      'SEPEHRAN: Flight ID is missing'
+    )
+  }
+
+  const payload = {
+    flightIds,
+    flightSteps,
+    passengers
+  }
+
+  console.log('SEPEHRAN Fare Request:', payload)
+
+  const response = await $fetch(
+    `${BASE_URL}/Sepehran/fare`,
+    {
+      method: 'POST',
+      body: payload
+    }
+  )
+
+  console.log('SEPEHRAN Fare Response:', response)
+
+  return response
+}
+function buildSepehranReserveFlightData(flight) {
+  const normalizeDate = date =>
+    String(date || '')
+      .trim()
+      .split('T')[0]
+      .replace(/\//g, '-')
+
+  const flightIds = [
+    flight.isRoundTrip
+      ? flight.outboundOfferId
+      : flight.id
+  ]
+
+  const flightSteps = [
+    {
+      origins: [flight.origin],
+      destinations: [flight.destination],
+      departureDate: normalizeDate(flight.departure)
+    }
+  ]
+
+  if (flight.isRoundTrip) {
+    flightIds.push(flight.returnOfferId)
+
+    flightSteps.push({
+      origins: [flight.returnOrigin],
+      destinations: [flight.returnDestination],
+      departureDate: normalizeDate(flight.returnDeparture)
+    })
+  }
+
+  if (flightIds.some(id => !id)) {
+    throw new Error('SEPEHRAN: Flight ID is missing')
+  }
+
+  return {
+    flightIds,
+    flightSteps,
+    departureDate: normalizeDate(flight.departure)
+  }
+}
+
+export async function reserveSepehranFlight(
+  flight,
+  passengers,
+  contactInfo
+) {
+  const payload = {
+    ...buildSepehranReserveFlightData(flight),
+
+    threshold: '',
+
+    passengers,
+
+    contactInfoModel: contactInfo.mobile
+  }
+
+  const response = await $fetch(
+    `${BASE_URL}/Sepehran/reserve`,
+    {
+      method: 'POST',
+      body: payload
+    }
+  )
+
+  return response
+}

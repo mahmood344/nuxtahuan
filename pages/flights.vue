@@ -539,6 +539,7 @@ import{
   revalidateParoFlight,
   bookParoFlight
 }from'~/services/providers/paro'
+import { reserveSepehranFlight } from '~/services/providers/sepehran.js'
 moment.loadPersian({ usePersianDigits: false, dialect: 'persian-modern' })
 
 const route = useRoute()
@@ -560,7 +561,7 @@ function handleWindowScroll() {
 const toast=useToast()
 
 // حالت تست: فقط در محیط توسعه Nuxt فعال است.
-const DEBUG_STOP_BEFORE_PAYMENT = false
+const DEBUG_STOP_BEFORE_PAYMENT = true
 const debugPaymentEnabled = import.meta.dev && DEBUG_STOP_BEFORE_PAYMENT
 const debugReservationAttempts = new Set()
 
@@ -2307,6 +2308,46 @@ function getContractRouteCities(flight) {
   }
 }
 
+// خواندن داده قبلی flightJson بدون حذف خصوصیات موجود.
+function readSepehranFlightJson(value) {
+  if (value == null || value === '') return {}
+
+  const data = typeof value === 'string' ? JSON.parse(value) : value
+
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('اطلاعات flightJson پرواز سپهران معتبر نیست')
+  }
+
+  return data
+}
+
+function buildSepehranFlightJson(flight) {
+  const pricing = (flightStore.selectedFlightsFinalPricing || []).find(
+    item => String(item?.flightId) === String(flight?.id)
+  )
+
+  const fare = pricing?.fare
+
+  if (!fare || typeof fare !== 'object') {
+    throw new Error('اطلاعات Fare پرواز سپهران برای ثبت قرارداد موجود نیست')
+  }
+
+  // اطلاعات کامل انتخاب و پاسخ Fare را نگه می‌داریم.
+  const { flightJson, ...flightData } = flight
+
+  return JSON.stringify({
+    ...readSepehranFlightJson(flightJson),
+    ...flightData,
+    fare,
+    refundRules: fare.refundRules ?? [],
+    finalPricing: {
+      passengerPrices: pricing.passengerPrices,
+      totalPrice: pricing.totalPrice,
+      currency: pricing.currency
+    }
+  })
+}
+
 // نگاشت داده‌های پروازهای انتخابی استور به ساختار جدول پروازهای API
 function mapFlightsToPayload(
   selectedFlights
@@ -2333,6 +2374,9 @@ function mapFlightsToPayload(
       return{
         contractId:0,
         ...getContractFlightCities(f),
+        ...(getFlightSupplier(f) === 'SEPEHRAN'
+          ? { flightJson: buildSepehranFlightJson(f) }
+          : {}),
 
         origin:
           String(
@@ -4156,6 +4200,234 @@ async function reservePartoFlight(
     )
   }
 }
+async function checkSepehranCredit(selectedFlights) {
+  // TODO: دریافت اعتبار واقعی سپهران
+  return true
+}
+
+function mapPassengerToSepehran(passenger, contactInfo) {
+  const passengerTypes = {
+    ADL: 'Adult',
+    CHD: 'Child',
+    INF: 'Infant'
+  }
+
+  const passengerType = passengerTypes[
+    String(passenger?.type || '').trim().toUpperCase()
+  ]
+
+  if (!passengerType) {
+    throw new Error('نوع مسافر برای رزرو سپهران مشخص نیست')
+  }
+
+  // در این مرحله فقط رزرو داخلی با کد ملی تست می‌شود.
+  const nationality = String(
+    passenger?.nationality === 'IR'
+      ? 'IR'
+      : passenger?.countryCode || passenger?.nationality || 'IR'
+  ).trim().toUpperCase()
+
+  const docId = normalizeDigits(passenger?.nationalCode || '').trim()
+
+  if (nationality !== 'IR' || !/^\d{10}$/.test(docId)) {
+    throw new Error('تست رزرو سپهران فعلاً فقط برای مسافر ایرانی با کد ملی معتبر است')
+  }
+
+  const accompaniedNationalId = normalizeDigits(
+    passenger?.accompaniedNationalId || ''
+  ).trim()
+
+  if (passengerType === 'Infant' && !/^\d{10}$/.test(accompaniedNationalId)) {
+    throw new Error('برای تست رزرو نوزاد، کد ملی همراه باید مشخص باشد')
+  }
+
+  let gender
+  if (passenger?.gender === 'male' || passenger?.gender === true) {
+    gender = 'Male'
+  } else if (passenger?.gender === 'female' || passenger?.gender === false) {
+    gender = 'Female'
+  } else {
+    throw new Error('جنسیت مسافر برای رزرو سپهران مشخص نیست')
+  }
+
+  const birthDate = toIsoBirthDate(passenger?.birthDate)
+
+  const firstName = String(
+    passenger?.firstNameEn || passenger?.englishName || passenger?.firstName || ''
+  ).trim()
+  const lastName = String(
+    passenger?.lastNameEn || passenger?.englishFamily || passenger?.lastName || ''
+  ).trim()
+
+  if (!firstName || !lastName || !birthDate) {
+    throw new Error('نام، نام خانوادگی یا تاریخ تولد مسافر ناقص است')
+  }
+
+  return {
+    accompaniedNationalId,
+    firstName,
+    persianFirstName: String(passenger?.firstNameFa || passenger?.persianName || '').trim(),
+    lastName,
+    persianLastName: String(passenger?.lastNameFa || passenger?.persianFamily || '').trim(),
+    docId,
+    docType: 'NationalCode',
+    birthDate,
+    passengerType,
+    passportExpireDate: null,
+    phoneNumber: contactInfo.mobile,
+    email: contactInfo.email,
+    gender,
+    passportIssueCountry: '',
+    issueCountry: nationality
+  }
+}
+
+// لغو فقط برای PNR صادرشده توسط نیرا انجام می‌شود.
+async function cancelNiraPnr(airline, pnr) {
+  const airlineCode = String(airline || '').trim().toUpperCase()
+  const reservationPnr = String(pnr || '').trim()
+
+  if (!airlineCode || !reservationPnr) {
+    throw new Error('کد ایرلاین یا PNR نیرا برای لغو موجود نیست')
+  }
+
+  const params = new URLSearchParams({
+    AirLine: airlineCode,
+    PNR: reservationPnr
+  })
+
+  const response = await $fetch(
+    `https://api.ahuan.ir/api/Nira/CancelPNR?${params.toString()}`,
+    { method: 'GET', retry: 0 }
+  )
+
+  const parsed = typeof response === 'string' ? JSON.parse(response) : response
+  const rows = parsed?.AirCancelPNR
+
+  if (!Array.isArray(rows) || rows.length !== 1) {
+    throw new Error('پاسخ لغو PNR نیرا قابل تأیید نیست')
+  }
+
+  const lines = String(rows[0]?.Error || '')
+    .split(/\r?\n/)
+    .map(line => line.trim().toUpperCase())
+    .filter(Boolean)
+
+  // پاسخ موفق تأییدشده: No Error COMMAND / PNR CANCELLED
+  if (
+    lines.length !== 2 ||
+    lines[0] !== 'NO ERROR COMMAND' ||
+    lines[1] !== 'PNR CANCELLED'
+  ) {
+    throw new Error('لغو PNR نیرا توسط وب‌سرویس تأیید نشد')
+  }
+
+  return true
+}
+
+// وقتی پاسخ رزرو سپهران صراحتاً عدم رزرو را اعلام نکرده باشد،
+// تلاش مجدد خودکار مجاز نیست (Timeout/پاسخ ناقص/تداخل رزرو).
+function isExplicitSepehranRejection(response, flight) {
+  const rows = Array.isArray(response) ? response : [response]
+  const ids = new Set(
+    [flight?.id, flight?.outboundOfferId, flight?.returnOfferId]
+      .filter(Boolean)
+      .map(String)
+  )
+  const hasIdentifier = value =>
+    value != null && !['', '0'].includes(String(value).trim())
+
+  return rows.length > 0 && rows.every(row => {
+    const status = String(row?.status || '').toUpperCase().replace(/[\s_-]/g, '')
+
+    if (
+      !ids.has(String(row?.flightId || '')) ||
+      !['FAILED', 'REJECTED', 'NOTBOOKED'].includes(status) ||
+      hasIdentifier(row?.referenceId) ||
+      !Array.isArray(row?.reserveInfos) ||
+      !row.reserveInfos.length
+    ) {
+      return false
+    }
+
+    return row.reserveInfos.every(info => {
+      const message = String(info?.error?.message || '')
+
+      return !hasIdentifier(info?.providerPnr) &&
+        !hasIdentifier(info?.airlinePnr) &&
+        !hasIdentifier(info?.error?.duplicateReference) &&
+        !/duplicate|already|تکرار|قبلا|قبلاً/i.test(message)
+    })
+  })
+}
+
+function parseSepehranReservation(response, flight) {
+  const rows = Array.isArray(response) ? response : [response]
+
+  if (!rows.length) {
+    throw new Error('پاسخ رزرو سپهران خالی است')
+  }
+
+  const expectedFlightIds = new Set(
+    [flight?.id, flight?.outboundOfferId, flight?.returnOfferId]
+      .filter(Boolean)
+      .map(String)
+  )
+
+  const providerPnrs = new Set()
+  const airlinePnrs = new Set()
+  const referenceIds = new Set()
+
+  for (const row of rows) {
+    if (!expectedFlightIds.has(String(row?.flightId || ''))) {
+      throw new Error('شناسه پرواز پاسخ رزرو سپهران با پرواز انتخابی مطابقت ندارد')
+    }
+
+    const infos = row?.reserveInfos
+    if (!Array.isArray(infos) || !infos.length) {
+      throw new Error('اطلاعات رزرو سپهران در پاسخ موجود نیست')
+    }
+
+    for (const info of infos) {
+      const code = info?.error?.code
+      const message = String(info?.error?.message || '').trim()
+
+      if ((code != null && !['', '0'].includes(String(code).trim())) || message) {
+        throw new Error(message || 'رزرو سپهران با خطا مواجه شد')
+      }
+
+      const providerPnr = String(info?.providerPnr || '').trim()
+      if (!providerPnr) {
+        throw new Error('کد رزرو سپهران دریافت نشد')
+      }
+
+      providerPnrs.add(providerPnr)
+
+      const airlinePnr = String(info?.airlinePnr || '').trim()
+      if (airlinePnr) airlinePnrs.add(airlinePnr)
+    }
+
+    if (String(row?.status || '').toUpperCase() !== 'BOOKED') {
+      throw new Error('رزرو سپهران در وضعیت Booked قرار ندارد')
+    }
+
+    if (row?.referenceId != null) referenceIds.add(row.referenceId)
+  }
+
+  // مدل فعلی قرارداد برای پرواز ترکیبی یک رکورد دارد.
+  // اگر پاسخ چند PNR متفاوت داشت، هیچ‌کدام را به اشتباه جایگزین نکن.
+  if (providerPnrs.size !== 1) {
+    throw new Error('پاسخ رزرو سپهران چند PNR متفاوت دارد؛ وضعیت رزرو را بررسی کنید')
+  }
+
+  return {
+    pnr: [...providerPnrs][0],
+    airlinePnr: airlinePnrs.size === 1 ? [...airlinePnrs][0] : null,
+    referenceId: referenceIds.size === 1 ? [...referenceIds][0] : null,
+    referenceIds: [...referenceIds]
+  }
+}
+
 async function reserveFlightByProvider(
   flight,
   passengers,
@@ -4221,6 +4493,50 @@ async function reserveFlightByProvider(
   //   }
   // }
 
+  if (supplier === 'SEPEHRAN') {
+    // تا تکمیل Issue سپهران، فقط در حالت تست مجاز است.
+    if (!debugPaymentEnabled) {
+      throw new Error('رزرو سپهران هنوز فقط در حالت تست فعال است')
+    }
+
+    let reservePassengers
+
+    try {
+      reservePassengers = passengers.map(passenger =>
+        mapPassengerToSepehran(passenger, contactInfo)
+      )
+    } catch (error) {
+      // هنوز هیچ درخواست رزرو سپهران ارسال نشده است.
+      const validationError = new Error(error?.message || 'اطلاعات مسافر برای رزرو سپهران معتبر نیست')
+      validationError.sepehranNotBooked = true
+      throw validationError
+    }
+
+    const response = await reserveSepehranFlight(
+      flight,
+      reservePassengers,
+      contactInfo
+    )
+
+    let reservation
+
+    try {
+      reservation = parseSepehranReservation(response, flight)
+    } catch (error) {
+      const reserveError = new Error(error?.message || 'رزرو سپهران تأیید نشد')
+      reserveError.sepehranNotBooked = isExplicitSepehranRejection(response, flight)
+      throw reserveError
+    }
+
+    return {
+      flightId: flight?.id || null,
+      supplier: 'SEPEHRAN',
+      airline: flight?.airline || '',
+      ...reservation,
+      reserveResponse: response
+    }
+  }
+
   if(supplier==='PARTO'){
     return await reservePartoFlight(
       flight,
@@ -4253,12 +4569,44 @@ async function reserveFlights(
         flight
       )
 
-    const result=
-      await reserveFlightByProvider(
+    let result
+
+    try {
+      result = await reserveFlightByProvider(
         flight,
         passengers,
         contactInfo
       )
+    } catch (error) {
+      // فقط در این سناریو: نیرا موفق شده، سپس رزرو سپهران ناموفق شده است.
+      const bookedNiraFlights = supplier === 'SEPEHRAN'
+        ? results.filter(item => item?.supplier === 'NIRA' && item?.pnr)
+        : []
+
+      if (!bookedNiraFlights.length) {
+        throw error
+      }
+
+      try {
+        for (const booked of bookedNiraFlights) {
+          await cancelNiraPnr(booked.airline, booked.pnr)
+        }
+      } catch (cancelError) {
+        console.error('NIRA CancelPNR rollback failed:', cancelError)
+        throw new Error('رزرو سپهران ناموفق بود و لغو رزرو نیرا تأیید نشد. قبل از تلاش مجدد، وضعیت رزرو را بررسی کنید.')
+      }
+
+      const canRetry = error?.sepehranNotBooked === true
+
+      const rollbackError = new Error(
+        canRetry
+          ? 'رزرو سپهران ناموفق بود و رزرو نیرا با موفقیت لغو شد. می‌توانید دوباره تلاش کنید.'
+          : 'رزرو نیرا لغو شد، اما وضعیت رزرو سپهران نامشخص است. قبل از تلاش مجدد، وضعیت سپهران را بررسی کنید.'
+      )
+
+      rollbackError.canRetryAfterNiraCancel = canRetry
+      throw rollbackError
+    }
 
     results.push(result)
 
@@ -4298,6 +4646,8 @@ async function handleFinalPayment() {
     return
   }
 
+  let debugContractId = null
+
   try {
     paymentLoading.value = true
     paymentError.value = ''
@@ -4318,6 +4668,32 @@ async function handleFinalPayment() {
       throw new Error(
         'هیچ پروازی برای رزرو انتخاب نشده است'
       )
+    }
+
+    const sepehranFlights = selectedFlights.filter(
+      flight => getFlightSupplier(flight) === 'SEPEHRAN'
+    )
+
+    const hasSepehranFlights = sepehranFlights.length > 0
+
+    if (hasSepehranFlights) {
+      if (!debugPaymentEnabled) {
+        throw new Error('رزرو سپهران هنوز فقط در حالت تست فعال است')
+      }
+
+      const isMixedRoundTrip =
+        selectedFlights.length === 2 &&
+        sepehranFlights.length === 1 &&
+        !sepehranFlights[0].isRoundTrip &&
+        selectedFlights.some(flight => getFlightSupplier(flight) === 'NIRA')
+
+      if (selectedFlights.length !== 1 && !isMixedRoundTrip) {
+        throw new Error('ترکیب پروازهای انتخاب‌شده معتبر نیست')
+      }
+
+      if (!(await checkSepehranCredit(sepehranFlights))) {
+        throw new Error('اعتبار سپهران برای رزرو پرواز کافی نیست')
+      }
     }
 
     if (hasNiraFlights(selectedFlights)) {
@@ -4363,7 +4739,7 @@ const contactInfo = {
     // جلوگیری از رزرو مجدد همین قرارداد در حالت تست
     if (debugPaymentEnabled) {
       const saved = currentContractData.value?.addResponse
-      const debugContractId = Number(saved?.data?.id || saved?.id || 0)
+      debugContractId = Number(saved?.data?.id || saved?.id || 0)
       if (!Number.isSafeInteger(debugContractId) || debugContractId <= 0) {
         throw new Error('شناسه قرارداد برای تست معتبر نیست')
       }
@@ -4382,6 +4758,11 @@ const contactInfo = {
         passengers,
         contactInfo
       )
+
+    if (debugPaymentEnabled && hasSepehranFlights) {
+      const sepehranResult = reserveResults.find(item => item.supplier === 'SEPEHRAN')
+      console.log('SEPEHRAN Reserve Test Response:', sepehranResult?.reserveResponse)
+    }
 
     /*
      * ۲. ساخت Payload آپدیت قرارداد
@@ -4451,6 +4832,16 @@ const contactInfo = {
     )
   } 
   catch(error){
+  // تلاش دوباره فقط بعد از لغو قطعی نیرا و عدم رزرو قطعی سپهران.
+  if (
+    debugPaymentEnabled &&
+    Number.isSafeInteger(debugContractId) &&
+    debugContractId > 0 &&
+    error?.canRetryAfterNiraCancel === true
+  ) {
+    debugReservationAttempts.delete(debugContractId)
+  }
+
   console.error(
     'handleFinalPayment error:',
     error
@@ -4558,9 +4949,46 @@ const contractFlights=
               )
           )
 
+      let sepehranFlightJson
+
+      if (getFlightSupplier(flight) === 'SEPEHRAN') {
+        const savedContract = addResponse?.data || addResponse
+        const savedFlight = (savedContract?.contractFlights || []).find(
+          item => Number(item?.id) === savedFlightIds[index]
+        )
+        const addedFlight = addPayload?.contractFlights?.[index]
+
+        const snapshot = {
+          ...readSepehranFlightJson(savedFlight?.flightJson),
+          ...readSepehranFlightJson(addedFlight?.flightJson)
+        }
+
+        // از همان داده ثبت‌شده در Add استفاده می‌کنیم؛ در صورت نبود
+        // داده (قرارداد قدیمی)، از Fare موجود در استور استفاده می‌شود.
+        const base = snapshot.fare
+          ? snapshot
+          : { ...snapshot, ...readSepehranFlightJson(buildSepehranFlightJson(flight)) }
+
+        if (!reserve?.pnr) {
+          throw new Error('کد رزرو سپهران برای ثبت قرارداد موجود نیست')
+        }
+
+        sepehranFlightJson = JSON.stringify({
+          ...base,
+          providerPnr: reserve.pnr,
+          airlinePnr: reserve.airlinePnr ?? null,
+          referenceId: reserve.referenceId ?? null,
+          referenceIds: reserve.referenceIds || [],
+          reserveResponse: reserve.reserveResponse
+        })
+      }
+
     return {
       id: savedFlightIds[index],
       contractId,
+      ...(getFlightSupplier(flight) === 'SEPEHRAN'
+        ? { flightJson: sepehranFlightJson }
+        : {}),
       ...getContractFlightCities(flight),
       origin: flight?.origin || flight?.from || flight?.originCode || '',
       destination: flight?.destination || flight?.to || flight?.destinationCode || '',

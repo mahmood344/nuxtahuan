@@ -1,4 +1,5 @@
 export const NIRA_FLIGHT_CLASSES = [
+  
   {
     "airlineCode": "FP",
     "airlineName": "FlyPersia AirLine",
@@ -45,6 +46,11 @@ export const NIRA_FLIGHT_CLASSES = [
       },
       {
         "flightClassCode": "FS",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "FV",
         "cabinClassCode": "Y",
         "cabinType": "Economy"
       },
@@ -110,6 +116,11 @@ export const NIRA_FLIGHT_CLASSES = [
       },
       {
         "flightClassCode": "HH",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "HI",
         "cabinClassCode": "Y",
         "cabinType": "Economy"
       },
@@ -220,1027 +231,6 @@ export const NIRA_FLIGHT_CLASSES = [
       },
       {
         "flightClassCode": "Z",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      }
-    ]
-  },
-  {
-    "airlineCode": "HH",
-    "airlineName": "Taban AirLine",
-    "flightClasses": [
-      {
-        "flightClassCode": "A",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "AA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "AB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "AD",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "AE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "AF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "AH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "AO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "B",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "BA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "BB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "BD",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "BE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "BF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "BH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "BO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "C",
-        "cabinClassCode": "C",
-        "cabinType": "Business"
-      },
-      {
-        "flightClassCode": "CA",
-        "cabinClassCode": "C",
-        "cabinType": "Business"
-      },
-      {
-        "flightClassCode": "CB",
-        "cabinClassCode": "C",
-        "cabinType": "Business"
-      },
-      {
-        "flightClassCode": "CC",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "CD",
-        "cabinClassCode": "C",
-        "cabinType": "Business"
-      },
-      {
-        "flightClassCode": "CE",
-        "cabinClassCode": "C",
-        "cabinType": "Business"
-      },
-      {
-        "flightClassCode": "CF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "CH",
-        "cabinClassCode": "C",
-        "cabinType": "Business"
-      },
-      {
-        "flightClassCode": "CO",
-        "cabinClassCode": "C",
-        "cabinType": "Business"
-      },
-      {
-        "flightClassCode": "D",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "DA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "DB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "DD",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "DE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "DF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "DH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "DO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "E",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "EA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "EB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "ED",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "EE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "EF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "EH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "EO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "F",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "FA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "FB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "FD",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "FE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "FF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "FH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "FO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "G",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "GA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "GC",
-        "cabinClassCode": "C",
-        "cabinType": "Business"
-      },
-      {
-        "flightClassCode": "GE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "H",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "HA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "HB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "HD",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "HE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "HF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "I",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "IA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "IB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "ID",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "IE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "IF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "IH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "II",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "IO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "J",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "JJ",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "K",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "KA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "KB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "KD",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "KE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "KF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "KH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "KK",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "KO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "L",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "LA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "LB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "LD",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "LE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "LF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "LH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "LL",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "LO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "M",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "MA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "MB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "MD",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "ME",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "MF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "MH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "MM",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "MO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "N",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "NA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "NB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "ND",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "NE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "NF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "NH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "NN",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "NO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "O",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "OA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "OB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "OD",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "OE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "OF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "OH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "OO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "P",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "PA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "PB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "PD",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "PE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "PF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "PH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "PO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "PP",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "Q",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "QE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "QH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "QO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "QQ",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "R",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RD",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RI",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RJ",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RK",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RL",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RM",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RN",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RP",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RQ",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RR",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RS",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RU",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RV",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RW",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RY",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "RZ",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "S",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "SE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "SH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "SO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "SS",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "T",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "U",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "UU",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "V",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "VE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "VH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "VO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "VV",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "W",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "WE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "WH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "WO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "WW",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "X",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "Y",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YD",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YI",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YJ",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YK",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YL",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YM",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YN",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YP",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YQ",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YR",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YS",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YU",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YV",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YW",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YY",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "YZ",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "Z",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "ZA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "ZB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "ZD",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "ZE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "ZF",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "ZH",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "ZI",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "ZO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
-      },
-      {
-        "flightClassCode": "ZZ",
         "cabinClassCode": "Y",
         "cabinType": "Economy"
       }
@@ -1572,8 +562,8 @@ export const NIRA_FLIGHT_CLASSES = [
       },
       {
         "flightClassCode": "YP",
-        "cabinClassCode": "C",
-        "cabinType": "Business"
+        "cabinClassCode": "W",
+        "cabinType": "PremiumEconomy"
       },
       {
         "flightClassCode": "YR",
@@ -2524,7 +1514,7 @@ export const NIRA_FLIGHT_CLASSES = [
     "flightClasses": [
       {
         "flightClassCode": "A",
-        "cabinClassCode": "Y",
+        "cabinClassCode": "A",
         "cabinType": "Economy"
       },
       {
@@ -3869,6 +2859,21 @@ export const NIRA_FLIGHT_CLASSES = [
         "cabinType": "Economy"
       },
       {
+        "flightClassCode": "PC",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "PD",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "PE",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
         "flightClassCode": "Q",
         "cabinClassCode": "Y",
         "cabinType": "Economy"
@@ -4253,6 +3258,362 @@ export const NIRA_FLIGHT_CLASSES = [
         "flightClassCode": "ZZ",
         "cabinClassCode": "Y",
         "cabinType": "Economy"
+      }
+    ]
+  },
+  {
+    "airlineCode": "QB",
+    "airlineName": "Qeshm AirLine",
+    "flightClasses": [
+      {
+        "flightClassCode": "A",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "AA",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "B",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "BB",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "C",
+        "cabinClassCode": "C",
+        "cabinType": "Business"
+      },
+      {
+        "flightClassCode": "CC",
+        "cabinClassCode": "C",
+        "cabinType": "Business"
+      },
+      {
+        "flightClassCode": "CJ",
+        "cabinClassCode": "C",
+        "cabinType": "Business"
+      },
+      {
+        "flightClassCode": "CZ",
+        "cabinClassCode": "C",
+        "cabinType": "Business"
+      },
+      {
+        "flightClassCode": "D",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "DD",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "E",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "EE",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "F",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "FF",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "G",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "GC",
+        "cabinClassCode": "C",
+        "cabinType": "Business"
+      },
+      {
+        "flightClassCode": "GG",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "GH",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "GP",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "GZ",
+        "cabinClassCode": "C",
+        "cabinType": "Business"
+      },
+      {
+        "flightClassCode": "H",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "HH",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "I",
+        "cabinClassCode": "C",
+        "cabinType": "Business"
+      },
+      {
+        "flightClassCode": "II",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "J",
+        "cabinClassCode": "C",
+        "cabinType": "Business"
+      },
+      {
+        "flightClassCode": "K",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "KK",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "L",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "LL",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "M",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "MM",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "N",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "NN",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "O",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "OO",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "P",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "PP",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "Q",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "QQ",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "R",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "RR",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "S",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "SS",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "T",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "U",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "UU",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "V",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "VV",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "W",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "WW",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "X",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "XX",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "Y",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "YB",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "YC",
+        "cabinClassCode": "C",
+        "cabinType": "Business"
+      },
+      {
+        "flightClassCode": "YH",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "YJ",
+        "cabinClassCode": "C",
+        "cabinType": "Business"
+      },
+      {
+        "flightClassCode": "YK",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "YL",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "YM",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "YN",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "YQ",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "YS",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "YT",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "YV",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "YW",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "YX",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "YY",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "YZ",
+        "cabinClassCode": "C",
+        "cabinType": "Business"
+      },
+      {
+        "flightClassCode": "Z",
+        "cabinClassCode": "C",
+        "cabinType": "Business"
       }
     ]
   },
@@ -4952,8 +4313,8 @@ export const NIRA_FLIGHT_CLASSES = [
       },
       {
         "flightClassCode": "GO",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
+        "cabinClassCode": "P",
+        "cabinType": "PremiumFirst"
       },
       {
         "flightClassCode": "GP",
@@ -4977,6 +4338,11 @@ export const NIRA_FLIGHT_CLASSES = [
       },
       {
         "flightClassCode": "GT",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "GV",
         "cabinClassCode": "Y",
         "cabinType": "Economy"
       },
@@ -5286,7 +4652,7 @@ export const NIRA_FLIGHT_CLASSES = [
         "cabinType": "PremiumFirst"
       },
       {
-        "flightClassCode": "J1",
+        "flightClassCode": "JI",
         "cabinClassCode": "P",
         "cabinType": "PremiumFirst"
       },
@@ -6012,33 +5378,33 @@ export const NIRA_FLIGHT_CLASSES = [
       },
       {
         "flightClassCode": "P",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
+        "cabinClassCode": "P",
+        "cabinType": "PremiumFirst"
       },
       {
         "flightClassCode": "PA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
+        "cabinClassCode": "P",
+        "cabinType": "PremiumFirst"
       },
       {
         "flightClassCode": "PB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
+        "cabinClassCode": "P",
+        "cabinType": "PremiumFirst"
       },
       {
         "flightClassCode": "PC",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
+        "cabinClassCode": "P",
+        "cabinType": "PremiumFirst"
       },
       {
         "flightClassCode": "PD",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
+        "cabinClassCode": "P",
+        "cabinType": "PremiumFirst"
       },
       {
         "flightClassCode": "PE",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
+        "cabinClassCode": "P",
+        "cabinType": "PremiumFirst"
       },
       {
         "flightClassCode": "PF",
@@ -7853,6 +7219,11 @@ export const NIRA_FLIGHT_CLASSES = [
       },
       {
         "flightClassCode": "UO",
+        "cabinClassCode": "Y",
+        "cabinType": "Economy"
+      },
+      {
+        "flightClassCode": "UX",
         "cabinClassCode": "Y",
         "cabinType": "Economy"
       },
@@ -10141,33 +9512,33 @@ export const NIRA_FLIGHT_CLASSES = [
       },
       {
         "flightClassCode": "W",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
+        "cabinClassCode": "W",
+        "cabinType": "PremiumEconomy"
       },
       {
         "flightClassCode": "WA",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
+        "cabinClassCode": "W",
+        "cabinType": "PremiumEconomy"
       },
       {
         "flightClassCode": "WB",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
+        "cabinClassCode": "W",
+        "cabinType": "PremiumEconomy"
       },
       {
         "flightClassCode": "WC",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
+        "cabinClassCode": "W",
+        "cabinType": "PremiumEconomy"
       },
       {
         "flightClassCode": "WD",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
+        "cabinClassCode": "W",
+        "cabinType": "PremiumEconomy"
       },
       {
         "flightClassCode": "WS",
-        "cabinClassCode": "Y",
-        "cabinType": "Economy"
+        "cabinClassCode": "W",
+        "cabinType": "PremiumEconomy"
       },
       {
         "flightClassCode": "X",
@@ -10381,4 +9752,5 @@ export const NIRA_FLIGHT_CLASSES = [
       }
     ]
   }
+
 ]

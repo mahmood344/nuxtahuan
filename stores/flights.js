@@ -42,6 +42,7 @@ const NIRA_FLIGHT_CLASS_MAP =
 import { defineStore } from 'pinia'
 import { searchAllProviders } from '~/services/searchFlights.js'
 import { NIRA_FLIGHT_CLASSES } from './niraFlightClasses.js'
+import { getSepehranFlightFare } from '~/services/providers/sepehran.js'
 export const useFlightStore = defineStore('flights', {
   state: () => ({
     contractCompanies: [],
@@ -54,36 +55,36 @@ export const useFlightStore = defineStore('flights', {
      niraFlightClasses: NIRA_FLIGHT_CLASSES,
     niraFlightClassMap: NIRA_FLIGHT_CLASS_MAP,
     popularCities: [
-      // {
-      //   id: 1,
-      //   countryCode: 'IR',
-      //   countryNicName: 'ایران',
-      //   cityName: 'Tehran',
-      //   cityNicName: 'تی تی کیو',
-      //   cityCode: 'TTQ',
-      //   iataCode: 'TTQ',
-      //   name: 'Mehrabad Arpt',
-      //   nicName: 'فرودگاه مهرآباد',
-      //   isCity: false,
-      //   latitude: null,
-      //   longitude: null,
-      //   orderId: 1
-      // },
-      // {
-      //   id: 1,
-      //   countryCode: 'IR',
-      //   countryNicName: 'ایران',
-      //   cityName: 'Tehran',
-      //   cityNicName: 'یوجی تی',
-      //   cityCode: 'UGT',
-      //   iataCode: 'UGT',
-      //   name: 'Mehrabad Arpt',
-      //   nicName: 'فرودگاه مهرآباد',
-      //   isCity: false,
-      //   latitude: null,
-      //   longitude: null,
-      //   orderId: 1
-      // },
+      {
+        id: 1,
+        countryCode: 'IR',
+        countryNicName: 'ایران',
+        cityName: 'Tehran',
+        cityNicName: 'تی تی کیو',
+        cityCode: 'TTQ',
+        iataCode: 'TTQ',
+        name: 'Mehrabad Arpt',
+        nicName: 'فرودگاه مهرآباد',
+        isCity: false,
+        latitude: null,
+        longitude: null,
+        orderId: 1
+      },
+      {
+        id: 1,
+        countryCode: 'IR',
+        countryNicName: 'ایران',
+        cityName: 'Tehran',
+        cityNicName: 'یوجی تی',
+        cityCode: 'UGT',
+        iataCode: 'UGT',
+        name: 'Mehrabad Arpt',
+        nicName: 'فرودگاه مهرآباد',
+        isCity: false,
+        latitude: null,
+        longitude: null,
+        orderId: 1
+      },
       {
         id: 1001,
         countryCode: 'IR',
@@ -1480,12 +1481,6 @@ airportLoading:{},
     name: 'پارس‌ایر',
     logo: '/imgs/flight/airlines/parsair1.png',
     website: 'https://ra.parsair.ir/'
-  },
-  {
-    code: 'IS',
-    name: 'سپهران',
-    logo: '/imgs/flight/airlines/sepehran.png',
-    website: 'https://ra.parsair.ir/'
   }
 ],
 airlineIdMap : {
@@ -2360,14 +2355,70 @@ clearPartoSessionId(){
       index
     )
   }
-
+if (provider === 'SEPEHRAN') {
+  return await this.buildSepehranFinalPricing(
+    flight,
+    passengerCounts,
+    index
+  )
+}
   return this.buildDefaultFinalPricing(
     flight,
     passengerCounts,
     index
   )
 },
+async buildSepehranFinalPricing(flight, passengerCounts, index = 0) {
+  const fare = await getSepehranFlightFare(flight, {
+    adults: passengerCounts.adult,
+    children: passengerCounts.child,
+    infants: passengerCounts.infant
+  })
 
+  const passengerPrices = [
+    {
+      type: 'ADL',
+      label: 'بزرگسال',
+      count: Number(passengerCounts.adult || 0),
+      unitPrice: Number(fare.adultFare),
+      total: Number(fare.adultTotalPrice)
+    },
+    {
+      type: 'CHD',
+      label: 'کودک',
+      count: Number(passengerCounts.child || 0),
+      unitPrice: Number(fare.childFare),
+      total: Number(fare.childTotalPrice)
+    },
+    {
+      type: 'INF',
+      label: 'نوزاد',
+      count: Number(passengerCounts.infant || 0),
+      unitPrice: Number(fare.infantFare),
+      total: Number(fare.infantTotalPrice)
+    }
+  ].filter(item => item.count > 0)
+
+  const totalPrice = Number(fare.totalPrice)
+
+  if (!Number.isFinite(totalPrice) || totalPrice <= 0) {
+    throw new Error('قیمت نهایی پرواز سپهران معتبر نیست.')
+  }
+
+  return {
+    key: `${flight?.id || 'flight'}-${index}`,
+    flightId: flight?.id || null,
+    provider: 'SEPEHRAN',
+    airline: flight?.airline || '',
+    flightNumber: flight?.flightNumber || '',
+    route: `${flight?.origin || ''}-${flight?.destination || ''}`,
+    departure: flight?.departure || '',
+    fare,
+    passengerPrices,
+    totalPrice,
+    currency: flight?.currency || 'IRR'
+  }
+},
     async buildNiraFinalPricing(flight, passengerCounts, index = 0) {
       const fare = await this.fetchNiraFare(flight)
 

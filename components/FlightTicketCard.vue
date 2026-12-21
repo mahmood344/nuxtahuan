@@ -1371,7 +1371,6 @@
 
                 </div>
 
-
                 <!-- Rules -->
                 <div
                   v-else-if="partoRules.length"
@@ -1587,7 +1586,92 @@
 
               </template>
 
+<!-- SEPEHRAN -->
+<template v-else-if="isSepehran">
 
+  <div
+    v-if="loadingFare"
+    class="p-6 text-center text-small text-gray-500"
+  >
+    در حال دریافت قوانین کنسلی...
+  </div>
+
+  <div
+    v-else-if="sepehranRefundGroups.length"
+    class="space-y-5"
+  >
+
+    <section
+      v-for="group in sepehranRefundGroups"
+      :key="group.refNumber"
+      class="overflow-hidden rounded-xl border border-gray-200 bg-white"
+    >
+
+      <!-- عنوان مستقل هر مسیر -->
+      <div class="bg-gray-100 p-4">
+        <p class="text-normal font-bold text-gray-800">
+          {{ group.directionLabel }}
+        </p>
+
+        <p class="mt-1 text-small text-gray-600">
+          {{ getCityLabel(group.origin) }}
+          به
+          {{ getCityLabel(group.destination) }}
+        </p>
+      </div>
+
+      <!-- قوانین همان مسیر -->
+      <div
+        v-for="(rule, index) in group.rules"
+        :key="index"
+        class="flex items-center justify-between gap-3 border-b border-gray-100 p-4 last:border-b-0"
+      >
+        <div class="flex items-center gap-3">
+
+          <span
+            class="
+              mt-0.5
+              flex
+              h-7
+              w-7
+              shrink-0
+              items-center
+              justify-center
+              rounded-lg
+              bg-gray-100
+              text-small
+              font-black
+              text-gray-500
+            "
+          >
+            {{ index + 1 }}
+          </span>
+
+          <span class="text-small font-medium text-gray-700">
+            {{ translateSepehranRule(rule.title) }}
+          </span>
+
+        </div>
+
+        <span
+          class="shrink-0 rounded-lg bg-red-50 px-3 py-2 text-small font-bold text-red-600"
+        >
+          {{ getRulePenalty(rule) }}
+        </span>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div
+    v-else
+    class="p-5 text-center text-gray-500"
+  >
+    قوانین کنسلی در دسترس نیست.
+  </div>
+
+</template>
               <!-- ========================= -->
               <!-- NIRA / MAHAN -->
               <!-- ========================= -->
@@ -2816,7 +2900,9 @@ import{
   getParoRules
 
 }from'~/services/providers/paro.js'
-
+import {
+  getSepehranFlightFare
+} from '~/services/providers/sepehran.js'
 const props = defineProps({
 
   flight: {
@@ -2862,7 +2948,7 @@ const logoFailed = ref(false)
 const loadingFare = ref(false)
 
 const niraFare = ref(null)
-
+const sepehranFare = ref(null)
 const capacityError=ref('')
 
 const loadingBaggage=ref(false)
@@ -2880,7 +2966,10 @@ const partoRulesError=ref('')
 const partoRulesLoaded=ref(false)
 
 const isNira = computed(() => String(props.flight.provider || '').toUpperCase() === 'NIRA')
-
+const isSepehran = computed(() =>
+  String(props.flight.provider || '')
+    .toUpperCase() === 'SEPEHRAN'
+)
 const isMahan = computed(() => String(props.flight.provider || '').toUpperCase() === 'MAHAN')
 
 const isParto=computed(()=>
@@ -3757,137 +3846,119 @@ async function loadPartoStopAirports(){
 
 }
 
-const toggleTab=async tabName=>{
-
-  if(activeTab.value===tabName){
-
-    activeTab.value=null
-
+const toggleTab = async tabName => {
+  if (activeTab.value === tabName) {
+    activeTab.value = null
     return
-
   }
 
-
-
-  activeTab.value=tabName
-
-
+  activeTab.value = tabName
 
   /*
-
-   * اگر اطلاعات پرواز Parto باز شد،
-
-   * اطلاعات فرودگاه‌های توقف را بگیر.
-
+   * PARTO Stop Airports
    */
-
-  if(
-
-    isParto.value&&
-
-    tabName==='info'
-
-  ){
-
-    try{
-
+  if (
+    isParto.value &&
+    tabName === 'info'
+  ) {
+    try {
       await loadPartoStopAirports()
-
-    }catch(error){
-
+    } catch (error) {
       console.error(
-
         'Load Parto stop airports error:',
-
         error
-
       )
-
     }
-
   }
 
-
-
   /*
-
    * NIRA
-
    */
-
-  if(
-
-    isNira.value&&
-
-    props.flight.needsFare===true&&
-
-    !niraFare.value&&
-
-    !loadingFare.value&&
-
+  if (
+    isNira.value &&
+    props.flight.needsFare === true &&
+    !niraFare.value &&
+    !loadingFare.value &&
     (
-
-      tabName==='rules'||
-
-      tabName==='info'
-
+      tabName === 'rules' ||
+      tabName === 'info'
     )
-
-  ){
-
+  ) {
     await fetchNiraFare()
-
   }
 
-
+  /*
+   * SEPEHRAN
+   */
+  if (
+    isSepehran.value &&
+    !sepehranFare.value &&
+    !loadingFare.value &&
+    (
+      tabName === 'rules' ||
+      tabName === 'info'
+    )
+  ) {
+    await fetchSepehranFare()
+  }
 
   /*
-
    * PARTO Baggage
-
    */
-
-  if(
-
-    isParto.value&&
-
-    tabName==='info'&&
-
+  if (
+    isParto.value &&
+    tabName === 'info' &&
     !loadingBaggage.value
-
-  ){
-
+  ) {
     await fetchPartoBaggages()
-
   }
-
-
 
   /*
-
    * PARTO Rules
-
    */
-
-  if(
-
-    isParto.value&&
-
-    tabName==='rules'&&
-
-    !loadingPartoRules.value&&
-
+  if (
+    isParto.value &&
+    tabName === 'rules' &&
+    !loadingPartoRules.value &&
     !partoRulesLoaded.value
-
-  ){
-
+  ) {
     await fetchPartoRules()
-
   }
-
 }
 
+const fetchSepehranFare = async () => {
+  if (loadingFare.value) return
 
+  loadingFare.value = true
+
+  try {
+    sepehranFare.value =
+      await getSepehranFlightFare(
+        props.flight,
+        {
+          adults: passengerCounts.value.adult,
+          children: passengerCounts.value.child,
+          infants: passengerCounts.value.infant
+        }
+      )
+
+    console.log(
+      'SEPEHRAN Fare Result:',
+      sepehranFare.value
+    )
+
+  } catch (error) {
+    console.error(
+      'SEPEHRAN Fare Error:',
+      error
+    )
+
+    sepehranFare.value = null
+
+  } finally {
+    loadingFare.value = false
+  }
+}
 
 const fetchNiraFare = async () => {
 
@@ -4122,7 +4193,32 @@ const niraPassengerPrices = computed(() => {
 
 
 const panelPassengerPrices=computed(()=>{
+  if (isSepehran.value) {
+    const fare = sepehranFare.value
 
+    if (!fare) return []
+
+    return [
+      {
+        label: 'بزرگسال',
+        count: passengerCounts.value.adult,
+        unitPrice: Number(fare.adultFare ?? 0),
+        total: Number(fare.adultTotalPrice ?? 0)
+      },
+      {
+        label: 'کودک',
+        count: passengerCounts.value.child,
+        unitPrice: Number(fare.childFare ?? 0),
+        total: Number(fare.childTotalPrice ?? 0)
+      },
+      {
+        label: 'نوزاد',
+        count: passengerCounts.value.infant,
+        unitPrice: Number(fare.infantFare ?? 0),
+        total: Number(fare.infantTotalPrice ?? 0)
+      }
+    ].filter(item => item.count > 0)
+  }
   if(isNira.value){
 
     return niraPassengerPrices.value
@@ -4335,14 +4431,84 @@ const cardPrice=computed(()=>{
 
 const panelTotalPrice = computed(() => {
 
-  return panelPassengerPrices.value.reduce((sum, item) => sum + Number(item.total || 0), 0)
+  if (
+    isSepehran.value &&
+    sepehranFare.value
+  ) {
+    return Number(
+      sepehranFare.value.totalPrice ?? 0
+    )
+  }
 
+  return panelPassengerPrices.value.reduce(
+    (sum, item) =>
+      sum + Number(item.total || 0),
+    0
+  )
 })
 
 
+const sepehranRefundGroups = computed(() => {
+  const groups = sepehranFare.value?.refundRules || []
 
+  const returnId =
+    props.flight.returnOfferId ||
+    props.flight.meta?.returnOfferId
+
+  const outboundId =
+    props.flight.outboundOfferId ||
+    props.flight.meta?.outboundOfferId ||
+    props.flight.id
+
+  return groups.map(item => {
+    let directionLabel = 'قوانین پرواز'
+
+    if (item.refNumber === returnId) {
+      directionLabel = 'پرواز برگشت'
+    } else if (item.refNumber === outboundId) {
+      directionLabel = 'پرواز رفت'
+    }
+
+    return {
+      refNumber: item.refNumber,
+      directionLabel,
+
+      origin: item.origin,
+      destination: item.destination,
+
+      rules: Array.isArray(item.rules)
+        ? item.rules
+        : []
+    }
+  })
+})
 const refundPolicies = computed(() => {
 
+  /*
+   * SEPEHRAN
+   */
+  if (isSepehran.value) {
+    const rules =
+      sepehranFare.value?.refundRules || []
+
+    return rules.flatMap(item =>
+      (item.rules || []).map(rule => ({
+        ...rule,
+
+        origin: item.origin,
+
+        destination: item.destination,
+
+        description: props.flight.isRoundTrip
+          ? `${getCityLabel(item.origin)} به ${getCityLabel(item.destination)} | ${rule.title}`
+          : rule.title
+      }))
+    )
+  }
+
+  /*
+   * NIRA
+   */
   if (isNira.value && niraFare.value?.CRCNRules) {
 
     return String(niraFare.value.CRCNRules)
@@ -4358,35 +4524,22 @@ const refundPolicies = computed(() => {
         const parts = item.split(',')
 
         return {
-
           title: String(parts[0] || '').trim(),
-
           penalty: String(parts[1] || '').trim(),
-
           type: String(parts[2] || '').trim()
-
         }
 
       })
 
       .filter((item) => item.title)
-
   }
 
-
-
   const items =
-
     props.flight.meta?.raw?.refundPolicyDetails ||
-
     props.flight.refundPolicyDetails ||
-
     []
 
-
-
   return Array.isArray(items) ? items : []
-
 })
 
 
@@ -6323,6 +6476,37 @@ function translateNiraCancellationRule(text) {
 
 
 
+
+function translateSepehranRule(title) {
+  const value = String(title ?? '').trim()
+  const normalized = value.replace(/\s+/g, ' ')
+
+  const hoursMatch = normalized.match(
+    /^up to (\d+) hours? prior to departure$/i
+  )
+
+  if (hoursMatch) {
+    return `تا ${Number(hoursMatch[1]).toLocaleString('fa-IR')} ساعت پیش از پرواز`
+  }
+
+  const fromHoursMatch = normalized.match(
+    /^from (\d+) hours? befor(?:e)? departure until departure$/i
+  )
+
+  if (fromHoursMatch) {
+    return `از ${Number(fromHoursMatch[1]).toLocaleString('fa-IR')} ساعت مانده تا زمان پرواز`
+  }
+
+  if (/^no[\s-]?show$/i.test(normalized)) {
+    return 'عدم حضور مسافر'
+  }
+
+  if (/^no[\s-]?go$/i.test(normalized)) {
+    return 'عدم انجام سفر (NoGo)'
+  }
+
+  return value || 'شرایط جریمه'
+}
 
 function getRuleDescription(rule) {
 
