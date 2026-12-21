@@ -1726,7 +1726,7 @@ function toIsoBirthDate(birthDate) {
     return ''
   }
 
-  return parsedDate.startOf('day').toISOString()
+  return parsedDate.startOf('day').utc(true).toISOString()
 }
 
 // استخراج مالیات‌های مربوط به هر مسافر
@@ -2822,15 +2822,17 @@ function getPassengerGenderCode(passenger) {
   const isMale = passenger?.gender === 'male' || passenger?.gender === true
   return isMale ? 'M' : 'F'
 }
-function getPassengerAgeForNira(passenger, referenceDate = null) {
+function getPassengerAgeForNira(passenger, referenceDate) {
   const birth = parsePassengerBirthDate(passenger?.birthDate)
-  if (!birth) return ''
+  if (!birth || !referenceDate) return ''
 
-  const ref = referenceDate ? moment(referenceDate) : moment.utc()
+  const ref = moment.utc(referenceDate)
   if (!ref.isValid()) return ''
 
-  const ageInYears = ref.diff(birth, 'years')
-  return String(Math.max(0, ageInYears))
+  const totalDays = ref.diff(birth, 'days', true)
+  const age = Math.trunc(totalDays / 365.25) + 1
+
+  return String(age)
 }
 function formatBirthDateForNira(birthDate) {
   return formatNiraDate(birthDate)
@@ -2979,7 +2981,8 @@ params.set('FlightClass', flightClass)
 
               `edtAge${n}=${encodeURIComponent(
                 getPassengerAgeForNira(
-                  passenger
+                  passenger,
+                  formatFlightDate(flight?.departure)
                 )
               )}`,
 
