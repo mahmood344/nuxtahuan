@@ -2691,6 +2691,17 @@ const updateContract = async (
   const session = paymentInfo.value
   if (session) applyFlightJsonContractFields(contract, session)
 
+  if (contract.confirmStatus === 'confirm') {
+    contract.paymentType = isBankPayment.value ? 0 : 2
+  }
+
+  console.log('Contract payment update:', {
+    contractId: contract.id,
+    paymentMethod: session?.type,
+    confirmStatus: contract.confirmStatus,
+    paymentType: contract.paymentType
+  })
+
   const isHotel =
     contract?.hotel === true ||
     paymentInfo.value?.bookingType === 'hotel'
