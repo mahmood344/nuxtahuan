@@ -199,6 +199,9 @@
     >
      {{ ticket.ticketNo }}
     </span>
+    <template v-if="ticket.flight?.flightSupplier === 'AIRTOUR'">
+      — {{ ticket.originName }} به {{ ticket.destinationName }}
+    </template>
    </p>
   </div>
  </div>
@@ -391,7 +394,218 @@ type EtrResponse = {
 
 }
 
+// قانون استرداد، مستقل از ساختار هر Provider؛ مبلغ/درصد نامعلوم حدس زده نمی‌شود.
+type PrintableRefundRule = {
+  title: string
+  detail?: string
+  penaltyPercent?: number
+  penaltyAmount?: number
+  currency?: string
+}
+type RefundRuleContext = {
+  origin: string
+  destination: string
+  flightNo: string
+  departure: string
+  refs: string[]
+}
+const refundText = (value: unknown) =>
+  typeof value === 'string' || typeof value === 'number' ? String(value).trim() : ''
+const refundCode = (value: unknown) => refundText(value).toUpperCase()
+const refundNumber = (value: unknown): number | undefined => {
+  const clean = refundText(value).replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776))
+    .replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/[,٬]/g,'').replace(/٫/g,'.')
+  if (!/^\d+(?:\.\d+)?$/.test(clean)) return undefined
+  const n = Number(clean)
+  return Number.isFinite(n) ? n : undefined
+}
+const refundRuleTitle = (value: unknown) => {
+  const title = refundText(value).replace(/\s+/g,' ')
+  const hours = title.match(/^up to (\d+) hours? prior to departure$/i)
+  if (hours) return `تا ${Number(hours[1]).toLocaleString('fa-IR')} ساعت پیش از پرواز`
+  const from = title.match(/^from (\d+) hours? befor(?:e)? departure until departure$/i)
+  if (from) return `از ${Number(from[1]).toLocaleString('fa-IR')} ساعت مانده تا زمان پرواز`
+  if (/^no[\s-]?show$/i.test(title)) return 'عدم حضور مسافر (NoShow)'
+  if (/^no[\s-]?go$/i.test(title)) return 'عدم انجام سفر (NoGo)'
+  return title
+}
+// متن قوانین پارتو ممکن است HTML باشد؛ فقط متن نمایش داده می‌شود.
+const refundPlainText = (value: unknown): string => {
+  const raw = refundText(value)
+  if (!raw) return ''
+  return raw.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,'')
+    .replace(/<\/?(?:br|p|div|li|tr|h[1-6])\b[^>]*>/gi,'\n')
+    .replace(/<[^>]*>/g,'')
+    .replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/gi,'&')
+    .replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&quot;/gi,'"')
+    .replace(/&#39;|&apos;/gi,"'").replace(/\n\s*\n/g,'\n').trim()
+}
+const refundContext = (ticket: any, refs: unknown[] = []): RefundRuleContext => ({
+  origin: refundCode(ticket?.origin),
+  destination: refundCode(ticket?.destination),
+  flightNo: refundText(ticket?.flightNo || ticket?.flightNumber),
+  departure: refundText(ticket?.departure || ticket?.departureDateTime),
+  refs: refs.map(refundText).filter(Boolean)
+})
+// explicit route/date/flight scope is checked before accepting a rule.
+// A reference can identify a segment even when route fields are absent.
+const refundScope = (row: any, ctx: RefundRuleContext) => {
+  const origin = refundCode(row?.origin ?? row?.Origin ?? row?.departureAirportLocationCode ?? row?.originAirportCode)
+  const destination = refundCode(row?.destination ?? row?.Destination ?? row?.arrivalAirportLocationCode ?? row?.destinationAirportCode)
+  const pair = refundCode(row?.cityPair).replace(/[^A-Z]/g,'')
+  const completeRoute = Boolean(origin && destination) || pair.length === 6
+  if (origin && origin !== ctx.origin || destination && destination !== ctx.destination) return {matches:false,scoped:false}
+  if (pair && pair !== ctx.origin + ctx.destination) return {matches:false,scoped:false}
+  const number = refundText(row?.flightNumber ?? row?.flightNo ?? row?.FlightNo)
+  if (number && ctx.flightNo && number.replace(/^0+(?=\d)/,'') !== ctx.flightNo.replace(/^0+(?=\d)/,'')) return {matches:false,scoped:false}
+  const date = refundText(row?.departureDateTime ?? row?.departure ?? row?.DepartureDT ?? row?.Departure ?? row?.depDate)
+  if (date && ctx.departure && date.slice(0,10) !== ctx.departure.slice(0,10)) return {matches:false,scoped:false}
+  const ref = refundText(row?.refNumber ?? row?.flightSegmentRef)
+  const refMatches = Boolean(ref && ctx.refs.includes(ref))
+  // reference from search can differ from ticket-info: use exact route if present,
+  // but never accept a conflicting ref without explicit route identification.
+  if (ref && ctx.refs.length && !refMatches && !completeRoute) return {matches:false,scoped:false}
+  return {matches:true,scoped:completeRoute || refMatches}
+}
+const normalizeRefundRule = (row: any, currency = ''): PrintableRefundRule | null => {
+  if (!row || typeof row !== 'object') return null
+  const title = refundRuleTitle(row.title ?? row.description ?? row.categoryFa ?? row.category)
+  const detail = refundPlainText(row.rulesFa || (typeof row.rules === 'string' ? row.rules : '') || row.rawText || row.text || row.ruleText)
+  const type = refundCode(row.type)
+  const percent = refundNumber(row.penaltyPercent ?? row.percent ?? (type === 'P' ? row.penalty : undefined))
+  const amount = refundNumber(row.penaltyAmount ?? row.amount)
+  // unknown types are not converted into percentages or currency amounts.
+  const unknownPenalty = row.penalty != null && percent === undefined && amount === undefined
+    ? [refundText(row.penalty),refundText(row.type)].filter(Boolean).join(' ') : ''
+  if (!title && !detail && percent === undefined && amount === undefined) return null
+  return {
+    title: title || 'شرایط استرداد',
+    ...(detail || unknownPenalty ? {detail:[detail,unknownPenalty].filter(Boolean).join('\n')} : {}),
+    ...(percent !== undefined && percent <= 100 ? {penaltyPercent:percent} : {}),
+    ...(amount !== undefined ? {penaltyAmount:amount,currency:refundText(row.currency || row.currencyCode || currency)} : {})
+  }
+}
+const uniqueRefundRules = (rules: PrintableRefundRule[]) =>
+  [...new Map(rules.map(r=>[JSON.stringify(r),r])).values()]
+const readRefundRules = (input: unknown, ctx: RefundRuleContext, scoped: boolean, currency = ''): PrintableRefundRule[] => {
+  if (Array.isArray(input)) return uniqueRefundRules(input.flatMap(row=>readRefundRules(row,ctx,scoped,currency)))
+  if (!input || typeof input !== 'object') return []
+  const row: any = input
+  const scope = refundScope(row,ctx)
+  if (!scope.matches) return []
+  const rowScoped = scoped || scope.scoped
+  const unit = refundText(row.currency || row.currencyCode || currency)
+  // گروه قوانین Sep/Nira، و ساختار fareRules پارتو.
+  const childRules = Array.isArray(row.rules) ? row.rules : Array.isArray(row.refundPolicies) ? row.refundPolicies
+    : Array.isArray(row.ruleDetails) ? row.ruleDetails.filter((d:any)=>{
+      const category = [d?.category,d?.categoryFa].map(refundText).join(' ')
+      return /refund|cancel|penalt|استرداد|کنسل|لغو|جریمه/i.test(category)
+    }) : null
+  if (childRules) {
+    const rules = readRefundRules(childRules,ctx,rowScoped,unit)
+    if (rules.length) return rules
+    const raw = rowScoped && refundText(row.rawText)
+    return raw ? [{title:'شرایط استرداد',detail:refundPlainText(raw)}] : []
+  }
+  if (!rowScoped) return []
+  const rule = normalizeRefundRule(row,unit)
+  return rule ? [rule] : []
+}
+const readNiraCrcnRules = (value: unknown, ctx: RefundRuleContext, scoped: boolean) =>
+  readRefundRules(refundText(value).split('/').filter(Boolean).map(line=>{
+    const [title,penalty,type] = line.split(',').map(s=>s.trim())
+    return {title,penalty,type}
+  }),ctx,scoped)
+const firstRefundRules = (...sets: PrintableRefundRule[][]) => sets.find(r=>r.length) || []
+const readProviderRefundFields = (data: any, ctx: RefundRuleContext, scoped: boolean, currency = '') =>
+  firstRefundRules(
+    readRefundRules(data?.refundRules ?? data?.RefundRules,ctx,scoped,currency),
+    readRefundRules(data?.refundPolicies ?? data?.RefundPolicies,ctx,scoped,currency),
+    readRefundRules(data?.refundPolicyDetails,ctx,scoped,currency),
+    readRefundRules(data?.fareRules,ctx,scoped,currency),
+    readNiraCrcnRules(data?.CRCNRules,ctx,scoped)
+  )
+const getPartoPrintableRefundRules = (reservation: any, booking: any, ctx: RefundRuleContext) => {
+  const info = booking?.travelItinerary?.itineraryInfo
+  const singleSegment = Array.isArray(info?.reservationItems) && info.reservationItems.length === 1
+  return firstRefundRules(
+    readProviderRefundFields(reservation,ctx,true),
+    readProviderRefundFields(info,ctx,singleSegment),
+    readProviderRefundFields(booking,ctx,singleSegment)
+  )
+}
+const refundProvider = (row: any) => {
+  const supplier = refundCode(row?.flightSupplier || row?.provider)
+  return ['PARTOAIR','PARO'].includes(supplier) ? 'PARTO' : supplier
+}
+const getSavedPrintableRefundRules = (ticket: any, contract: any): PrintableRefundRule[] => {
+  const supplier = refundProvider(ticket?.flight)
+  if (!supplier) return []
+  const base = refundContext(ticket)
+  const sourceRows = Array.isArray(contract?.contractFlights) ? contract.contractFlights : []
+  // در Parto ممکن است همه بلیت‌ها از یک GetBooking ساخته شوند؛
+  // FlightJson رکورد صحیح بر اساس Provider، مسیر و شماره پرواز انتخاب می‌شود.
+  const matchingRows = sourceRows.filter((f:any)=>refundProvider(f)===supplier &&
+    refundScope(f,base).matches && refundScope(f,base).scoped &&
+    (!ticket?.flight?.pnr || !f?.pnr || refundText(f.pnr)===refundText(ticket.flight.pnr) || f.id===ticket.flight.id))
+  const originRow = sourceRows.find((f:any)=>f.id===ticket?.flight?.id && refundProvider(f)===supplier) || ticket?.flight
+  const candidates = [...matchingRows,originRow].filter((f,i,all)=>f && all.indexOf(f)===i)
+  for (const row of candidates) {
+    for (const doc of parseFlightJson(row?.flightJson) as any[]) {
+      if (!doc || typeof doc !== 'object') continue
+      const provider = refundProvider(doc)
+      if (provider && provider !== supplier) continue
+      const hasPair = doc.isRoundTrip===true || Boolean(doc.returnOrigin && doc.returnDestination) ||
+        (Array.isArray(doc.searchOffer?.flights) && doc.searchOffer.flights.length>1)
+      const goMatches = refundScope(doc?.origin && doc?.destination ? doc : row,base)
+      const retMatches = refundScope({origin:doc.returnOrigin,destination:doc.returnDestination,
+        flightNumber:doc.returnFlightNumber,departure:doc.returnDeparture},base)
+      const matchedGo = goMatches.matches && goMatches.scoped
+      const matchedRet = hasPair && retMatches.matches && retMatches.scoped
+      if (!matchedGo && !matchedRet) continue
+      const segments = doc.searchOffer?.flights
+      if (Array.isArray(segments)) {
+        const selected = segments.filter((s:any)=>{
+          const scope = refundScope(s,base)
+          return scope.matches && scope.scoped
+        })
+        if (selected.length===1) {
+          const rules = readProviderRefundFields(selected[0],base,true,doc.currency)
+          if (rules.length) return rules
+        }
+      }
+      // در Pair فقط قوانین دارای مسیر یا مرجع همان جهت پذیرفته می‌شوند.
+      const ctx = refundContext(ticket, [matchedGo ? (doc.outboundOfferId || doc.id) : doc.returnOfferId,
+        (ticket?.etr as any)?.segment?.refNumber])
+      const allowUnscoped = !hasPair && matchedGo
+      const rules = firstRefundRules(
+        readProviderRefundFields(doc,ctx,allowUnscoped,doc.currency),
+        readProviderRefundFields(doc.fare,ctx,allowUnscoped,doc.currency),
+        readProviderRefundFields(doc.meta?.raw,ctx,allowUnscoped,doc.currency),
+        supplier==='PARTO' ? getPartoPrintableRefundRules(null,doc.issue?.response?.booking,ctx) : []
+      )
+      if (rules.length) return rules
+    }
+  }
+  return []
+}
+const attachPrintableRefundRules = (ticket: PrintableTicket, contract: any): PrintableTicket => {
+  const raw: any = ticket.etr
+  const ctx = refundContext(ticket,[raw?.segment?.refNumber])
+  // ETR هر بلیت تک‌مسیره است؛ اگر ETR چند کوپن دارد، فقط scope صریح پذیرفته شود.
+  const singleSegment = !(Array.isArray(raw?.COUPONS) && raw.COUPONS.length>1)
+  const live = firstRefundRules(ticket.refundRules || [],
+    readProviderRefundFields(raw,ctx,singleSegment,raw?.currency),
+    readProviderRefundFields(raw?.segment,ctx,true,raw?.currency))
+  if (live.length) return {...ticket,refundRules:live,refundRulesSource:'live'}
+  const saved = getSavedPrintableRefundRules(ticket,contract)
+  return {...ticket,refundRules:saved,refundRulesSource:saved.length?'saved':undefined}
+}
+
 export type PrintableTicket = {
+  priceScope?: 'round-trip' | 'included-in-outbound'
+  refundRules?: PrintableRefundRule[]
+  refundRulesSource?: 'live' | 'saved'
 baggageAllowance?: string
 
   key: string
@@ -1907,6 +2121,105 @@ const getAirportName=(
 
   ).trim()
 
+}
+
+// بعد از دریافت بلیت، نام فرودگاه بر اساس IATA همان قطعه از
+// BasicInfo و در صورت نیاز از اطلاعات معتبر همان فرودگاه در قرارداد خوانده می‌شود.
+const printableAirportCode=(value:unknown):string=>String(value??'').trim().toUpperCase()
+const printableAirportText=(value:unknown,code:string):string=>{
+  if(typeof value!=='string')return ''
+  const text=value.trim()
+  return text&&text!=='-'&&printableAirportCode(text)!==code?text:''
+}
+// Endpoints such as THR may return an aggregate city entry first:
+// {isCity:true, name:"All Airports"} before the actual airport.
+const isPrintableAirportRecord=(airport:any,code:string):boolean=>{
+  if(!airport||printableAirportCode(airport.iataCode)!==code)return false
+  if(airport.isCity===true||String(airport.isCity).toLowerCase()==='true')return false
+  const name=String(airport.nicName||airport.name||'').trim()
+  return Boolean(name&&!/همه\s*فرودگاه|تمام\s*فرودگاه|all\s*airports/i.test(name))
+}
+const selectPrintableAirport=(response:any,code:string):any=>{
+  const data=response?.data??response
+  const rows=Array.isArray(data)?data:data?[data]:[]
+  return rows.find((row:any)=>row?.isCity===false&&isPrintableAirportRecord(row,code))||
+    rows.find((row:any)=>isPrintableAirportRecord(row,code))||null
+}
+const getCachedPrintableAirport=(code:string):any=>{
+  const cached=flightStore.getAirportByCode?.(code)
+  return isPrintableAirportRecord(cached,code)?cached:null
+}
+const getLocalPrintableAirport=(code:string):any=>{
+  const local=[
+    ...(Array.isArray(flightStore.iranAirports)?flightStore.iranAirports:[]),
+    ...(Array.isArray(flightStore.popularCities)?flightStore.popularCities:[])
+  ]
+  return selectPrintableAirport(local,code)
+}
+const fetchExactPrintableAirport=async(code:string):Promise<any>=>{
+  const cached=getCachedPrintableAirport(code)
+  if(cached)return cached
+  // Store فعلی از پاسخ آرایه‌ای فقط عضو اول را cache می‌کند.
+  // برای چاپ بلیت نتیجه کامل را می‌خوانیم، بدون تغییر منطق جستجوی شهر.
+  try {
+    const response=await $fetch(
+      `https://api.ahuan.ir/api/BasicInfo/airports/${encodeURIComponent(code)}`
+    )
+    return selectPrintableAirport(response,code)||getLocalPrintableAirport(code)
+  } catch {
+    return getLocalPrintableAirport(code)
+  }
+}
+const getRecordedPrintableAirport=(contract:any,code:string)=>{
+  const records=Array.isArray(contract?.contractFlights)?contract.contractFlights:[]
+  const candidates=records.flatMap((flight:any)=>{
+    const result:any[]=[]
+    if(printableAirportCode(flight?.origin)===code)result.push({
+      nameFa:flight?.orgAirportNameFarsi,nameEn:flight?.orgAirportName,
+      cityFa:flight?.orgAirportCityFarsi,cityEn:flight?.orgAirportCity
+    })
+    if(printableAirportCode(flight?.destination)===code)result.push({
+      nameFa:flight?.dstAirportNameFarsi,nameEn:flight?.dstAirportName,
+      cityFa:flight?.dstAirportCityFarsi,cityEn:flight?.dstAirportCity
+    })
+    return result
+  })
+  const get=(key:string)=>candidates.map((item:any)=>printableAirportText(item[key],code)).find(Boolean)||''
+  return {nameFa:get('nameFa'),nameEn:get('nameEn'),cityFa:get('cityFa'),cityEn:get('cityEn')}
+}
+const getPrintableAirportLabels=(value:unknown,contract:any,airport:any)=>{
+  const code=printableAirportCode(value)
+  if(!code)return {airportName:'',cityName:''}
+  const recorded=getRecordedPrintableAirport(contract,code)
+  const display=(v:unknown)=>printableAirportText(v,code)
+  // نام فارسی اولویت دارد؛ در نبود آن نام انگلیسی معتبر نمایش داده می‌شود.
+  return {
+    airportName:display(airport?.nicName)||recorded.nameFa||display(airport?.name)||recorded.nameEn,
+    cityName:display(airport?.cityNicName)||recorded.cityFa||display(airport?.cityName)||recorded.cityEn
+  }
+}
+const attachPrintableAirportNames=async(list:PrintableTicket[],contract:any):Promise<PrintableTicket[]>=>{
+  const codes=[...new Set(list.flatMap(ticket=>[ticket.origin,ticket.destination])
+    .map(printableAirportCode).filter(Boolean))]
+  // یک استعلام برای هر IATA، حتی وقتی Store رکورد شهر را cache کرده است.
+  // در خرید ترکیبی نیز از مسیر واقعی بلیت استفاده می‌شود.
+  const loaded=await Promise.allSettled(codes.map(fetchExactPrintableAirport))
+  const labels=new Map(codes.map((code,index)=>{
+    const result=loaded[index]
+    return [code,getPrintableAirportLabels(code,contract,result.status==='fulfilled'?result.value:null)] as const
+  }))
+  return list.map(ticket=>{
+    const origin=labels.get(printableAirportCode(ticket.origin))
+    const destination=labels.get(printableAirportCode(ticket.destination))
+    return {
+      ...ticket,
+      originName:origin?.cityName||ticket.originName,
+      destinationName:destination?.cityName||ticket.destinationName,
+      // اگر نام واقعی موجود نیست کد IATA را به جای نام فرودگاه تکرار نکن.
+      originAirportName:origin?.airportName||'',
+      destinationAirportName:destination?.airportName||''
+    }
+  })
 }
 
 const parseDeparture=(
@@ -4007,6 +4320,11 @@ destinationAirportName:
 
           :'ISSUED',
 
+    refundRules:getPartoPrintableRefundRules(
+      reservation,booking,refundContext({
+        origin,destination,flightNo:reservation?.flightNumber,departure:departureValue
+      })
+    ),
     flight,
 
     passenger,
@@ -4349,6 +4667,541 @@ await Promise.all(
 
 }
 
+// سپهران: referenceId/providerPnr مرجع استعلام است، نه PNR ایرلاین.
+const sepehranTicketText=(value:unknown):string=>String(value??'').trim()
+const sepehranTicketCode=(value:unknown):string=>sepehranTicketText(value)
+  .replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776))
+  .replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632))
+  .toUpperCase()
+const getSepehranReference=(flight:any):string=>{
+  const doc:any=getFlightDocument(flight)
+  const refs=[
+    doc?.providerPnr,doc?.referenceId,doc?.issue?.referenceId,
+    doc?.issue?.reservationPnr,doc?.reserveResponse?.referenceId
+  ].map(sepehranTicketText).filter(Boolean)
+  const reference=refs[0]||''
+  if(!/^\d+$/.test(reference)||/^0+$/.test(reference)||refs.some(ref=>ref!==reference)){
+    throw new Error('مرجع رزرو سپهران (providerPnr/referenceId) در flightJson معتبر نیست.')
+  }
+  return reference
+}
+const fetchSepehranTicketInfo=async(reference:string)=>{
+  let response:any=await $fetch<any>('https://api.ahuan.ir/api/Sepehran/ticket-info',{
+    method:'POST',
+    body:{reference}
+  })
+  if(typeof response==='string') response=JSON.parse(response)
+  response=response?.data??response
+  if(typeof response==='string') response=JSON.parse(response)
+  if(response?.success!==true){
+    throw new Error(response?.message||'دریافت اطلاعات بلیت سپهران ناموفق بود.')
+  }
+  if(sepehranTicketText(response.reference)!==reference){
+    throw new Error('مرجع پاسخ بلیت سپهران با قرارداد مطابقت ندارد.')
+  }
+  if(sepehranTicketCode(response.currency)!=='IRR'){
+    throw new Error('واحد پول بلیت سپهران برای نمایش ریالی معتبر نیست.')
+  }
+  if(!Array.isArray(response.flights)||!response.flights.length||
+     !Array.isArray(response.passengers)||!response.passengers.length){
+    throw new Error('اطلاعات پرواز یا مسافران در پاسخ بلیت سپهران کامل نیست.')
+  }
+  return response
+}
+type SepehranTicketSegment={
+  refNumber:string
+  origin:string
+  destination:string
+  flightNumber:string
+  airlineCode:string
+  classCode:string
+  departureDateTime:string
+  arrivalDateTime:string
+  aircraftType?:string
+  baggages?:any[]
+  currentPenalty?:any
+  [key:string]:any
+}
+type SepehranTicketRoute={
+  segment:SepehranTicketSegment
+  isReturn:boolean // فقط نسبت به Pair خود سپهران، نه ترتیب رکوردهای قرارداد
+}
+const getSepehranTicketRoutes=(flight:any,doc:any,segments:SepehranTicketSegment[]):SepehranTicketRoute[]=>{
+  const paired=doc?.isRoundTrip===true
+  const routes=[
+    {
+      ref:sepehranTicketText(paired?doc?.outboundOfferId:doc?.meta?.offerId||doc?.id),
+      origin:sepehranTicketCode(flight?.origin||doc?.origin),
+      destination:sepehranTicketCode(flight?.destination||doc?.destination),
+      isReturn:false
+    },
+    ...(paired?[{
+      ref:sepehranTicketText(doc?.returnOfferId),
+      origin:sepehranTicketCode(doc?.returnOrigin),
+      destination:sepehranTicketCode(doc?.returnDestination),
+      isReturn:true
+    }]:[])
+  ]
+  const refs=segments.map(segment=>sepehranTicketText(segment?.refNumber))
+  if(segments.length!==routes.length||refs.some(ref=>!ref)||new Set(refs).size!==refs.length){
+    throw new Error('تعداد یا شناسه مسیرهای پاسخ بلیت سپهران با قرارداد مطابقت ندارد.')
+  }
+  return routes.map(route=>{
+    // شناسه Offer در پاسخ واقعی ticket-info همان refNumber است.
+    // در قراردادهای قدیمی فاقد OfferId، از مبدأ و مقصد یکتا استفاده می‌کنیم.
+    const matches=segments.filter(segment=>
+      (!route.ref||sepehranTicketText(segment.refNumber)===route.ref)&&
+      sepehranTicketCode(segment.origin)===route.origin&&
+      sepehranTicketCode(segment.destination)===route.destination)
+    if(matches.length!==1){
+      throw new Error('مسیر رفت یا برگشت بلیت سپهران قابل تطبیق با قرارداد نیست.')
+    }
+    return {segment:matches[0]!,isReturn:route.isReturn}
+  })
+}
+const getSepehranPax=(value:unknown):string=>{
+  const type=sepehranTicketCode(value)
+  if(['AD','ADT','ADL','ADULT'].includes(type))return 'AD'
+  if(['CH','CHD','CNN','CHILD'].includes(type))return 'CH'
+  if(['IN','INF','INFANT'].includes(type))return 'IN'
+  return ''
+}
+const findSepehranTicketPassenger=(contract:any,row:any):any=>{
+  const passengers:any[]=Array.isArray(contract?.contractPassengers)?contract.contractPassengers:[]
+  const nationalCode=sepehranTicketCode(row?.nationalCode)
+  const passport=sepehranTicketCode(row?.passportNumber)
+  const matches=passengers.filter(p=>nationalCode
+    ?sepehranTicketCode(p?.codeMelli||p?.nationalCode)===nationalCode
+    :!!passport&&sepehranTicketCode(p?.passportNo||p?.passportNumber)===passport)
+  if(matches.length!==1||!getSepehranPax(row?.passengerType)||
+     getSepehranPax(matches[0]?.age)!==getSepehranPax(row?.passengerType)){
+    throw new Error('هویت یا نوع مسافر پاسخ بلیت سپهران با قرارداد مطابقت ندارد.')
+  }
+  return matches[0]
+}
+// در قرارداد جدید PNR نهایی/شماره‌بلیت روی مسافر ثبت شده‌اند.
+// قرارداد قدیمی ممکن است همچنان فقط مرجع رزرو داشته باشد؛ ticket-info
+// در این حالت برای نمایش خوانده می‌شود و هیچ Issue یا Update ارسال نمی‌شود.
+const validateSepehranTicketIdentity=(passenger:any,row:any,route:SepehranTicketRoute,doc:any,reference:string)=>{
+  const ticketNo=sepehranTicketText(row?.ticketNumber)
+  const pnr=sepehranTicketCode(row?.airlinePnr)
+  if(!/^\d+$/.test(ticketNo)||/^0+$/.test(ticketNo)||!pnr){
+    throw new Error('شماره‌بلیت یا PNR ایرلاین در پاسخ سپهران موجود نیست.')
+  }
+  const paired=doc?.isRoundTrip===true
+  const directions:('go'|'ret')[]=paired
+    ?[route.isReturn?'ret':'go']
+    :(['go','ret'] as const).filter(direction=>
+      sepehranTicketText(passenger?.[`${direction}TicketNumber`])===ticketNo||
+      [reference,pnr].includes(sepehranTicketCode(passenger?.[`${direction}TicketPNR`])))
+  // هر بلیت دقیقاً به یک جهت مسافر تعلق دارد؛ حتی در قرارداد ترکیبی.
+  if(directions.length!==1){
+    throw new Error('جهت بلیت سپهران در اطلاعات مسافر قرارداد مشخص نیست.')
+  }
+  const direction=directions[0]!
+  const savedNo=sepehranTicketText(passenger?.[`${direction}TicketNumber`])
+  const savedPnr=sepehranTicketCode(passenger?.[`${direction}TicketPNR`])
+  if((savedNo&&savedNo!==ticketNo)||(savedPnr&&![reference,pnr].includes(savedPnr))){
+    throw new Error('PNR یا شماره‌بلیت پاسخ سپهران با اطلاعات ثبت‌شده مسافر مطابقت ندارد.')
+  }
+  // بلیت‌های ثبت‌شده در Issue جدید را نیز با پاسخ زنده تطبیق می‌دهیم.
+  const recorded=doc?.issue?.passengerTickets
+  if(Array.isArray(recorded)&&recorded.length){
+    const matches=recorded.filter((t:any)=>String(t.passengerId)===String(passenger.id)&&t.direction===direction)
+    if(matches.length!==1||
+       sepehranTicketText(matches[0]?.ticketNumber)!==ticketNo||
+       sepehranTicketCode(matches[0]?.airlinePnr)!==pnr){
+      throw new Error('بلیت دریافت‌شده سپهران با نتیجه صدور ذخیره‌شده مطابقت ندارد.')
+    }
+  }
+  return {ticketNo,pnr,direction}
+}
+const getSepehranBaggage=(route:SepehranTicketRoute,doc:any,pax:string):string=>{
+  const live=Array.isArray(route.segment.baggages)?route.segment.baggages:[]
+  const offer=route.isReturn?doc?.meta?.returnOffer:doc?.meta?.outboundOffer||doc?.meta?.raw
+  const savedSegments=Array.isArray(offer?.flightItinerary)
+    ?offer.flightItinerary.flatMap((it:any)=>Array.isArray(it?.flightSegments)?it.flightSegments:[])
+    :[]
+  const savedSegment=savedSegments.find((s:any)=>
+    sepehranTicketCode(s?.originAirport)===sepehranTicketCode(route.segment.origin)&&
+    sepehranTicketCode(s?.destinationAirport)===sepehranTicketCode(route.segment.destination)&&
+    sepehranTicketText(s?.flightNumber)===sepehranTicketText(route.segment.flightNumber))
+  const saved=Array.isArray(savedSegment?.baggages)
+    ?savedSegment.baggages
+    :!route.isReturn&&Array.isArray(doc?.baggages)?doc.baggages:[]
+  // بار بزرگسال را برای کودک/نوزاد حدس نمی‌زنیم.
+  // اگر پاسخ نوع مسافر را نداشت، فقط بار عمومی صریح همان مسیر در رزرو مجاز است.
+  const pick=(items:any[])=>items.filter(b=>getSepehranPax(b?.passengerType)===pax)
+  const generic=(items:any[])=>items.filter(b=>!sepehranTicketText(b?.passengerType))
+  const alternatives=[pick(live),generic(live),pick(saved),generic(saved)]
+  for(const items of alternatives){
+    const labels=items.flatMap(b=>{
+      const quantity=b?.quantity??b?.weight
+      const unit=sepehranTicketCode(b?.unit||b?.type)
+      if(quantity==null||quantity===''||!Number.isFinite(Number(quantity))||Number(quantity)<0||!unit)return []
+      return [`${Number(quantity)} ${unit==='KG'?'کیلوگرم':['PC','PCS','PIECE','PIECES'].includes(unit)?'قطعه':unit}`]
+    })
+    if(labels.length)return [...new Set(labels)].join(' + ')
+  }
+  return '-'
+}
+const sepehranTicketMoney=(value:unknown):number=>{
+  if(value==null||value===''||!Number.isFinite(Number(value))||Number(value)<0){
+    throw new Error('مبلغ بلیت سپهران در پاسخ سرویس معتبر نیست.')
+  }
+  return Number(value)
+}
+const mapSepehranPrintableTicket=(
+  contract:any,flight:any,doc:any,response:any,route:SepehranTicketRoute,row:any,coupon:any,passenger:any,
+  identity:{ticketNo:string;pnr:string;direction:'go'|'ret'}
+):PrintableTicket=>{
+  const segment=route.segment
+  const {ticketNo,pnr}=identity
+  const pax=getSepehranPax(row.passengerType)
+  const origin=sepehranTicketCode(segment.origin)
+  const destination=sepehranTicketCode(segment.destination)
+  const airlineCode=sepehranTicketCode(segment.airlineCode)
+  const departureValue=sepehranTicketText(segment.departureDateTime)
+  const arrivalValue=sepehranTicketText(segment.arrivalDateTime)
+  if(!airlineCode||!sepehranTicketText(segment.flightNumber)||!departureValue||!arrivalValue){
+    throw new Error('زمان یا مشخصات پرواز در پاسخ بلیت سپهران ناقص است.')
+  }
+  const departure=parseDeparture(departureValue)
+  const arrival=parseDeparture(arrivalValue)
+  const cancellation=getTicketCancellation(flight,ticketNo)
+  const cancellationStatus=sepehranTicketText(cancellation?.status).toLowerCase()
+  const statuses=[coupon?.status,coupon?.ticketStatus,coupon?.ticketStatusDescription,coupon?.usedStatus,
+    coupon?.segmentStatus,row?.ticketStatus,row?.refundStatus].map(sepehranTicketCode)
+  const refunded=statuses.some(s=>['REFUNDED','R','مسترد شده','استرداد شده'].includes(s))
+  const providerCancelled=refunded||statuses.some(s=>['CANCELLED','CANCELED','VOIDED','لغو شده','کنسل شده','باطل شده'].includes(s))
+  const cancelled=providerCancelled||isTicketCancelled(flight,ticketNo)
+  const used=statuses.some(s=>['USED','FLOWN','F','استفاده شده'].includes(s))
+  const status=cancelled?(refunded?'REFUNDED':'کنسل شده'):
+    used?'USED':statuses.some(s=>['CONFIRMED','ISSUED','OPEN FOR USE','O'].includes(s))
+      ?'OPEN FOR USE':sepehranTicketText(coupon?.ticketStatus||row?.ticketStatus)||'نامشخص'
+  const firstName=sepehranTicketText(row.firstName||passenger?.fName)
+  const lastName=sepehranTicketText(row.lastName||passenger?.lName)
+  const genderCode=sepehranTicketCode(row.gender)
+  const gender=genderCode==='MALE'?true:genderCode==='FEMALE'?false:
+    typeof passenger?.gender==='boolean'?passenger.gender:null
+  const totalPrice=sepehranTicketMoney(row.totalPrice)
+  const fare=sepehranTicketMoney(row.fare??coupon?.fare)
+  const tax=sepehranTicketMoney(row.tax)
+  const taxItems:Array<EtrTax>=Array.isArray(row.taxes)?row.taxes.map((item:any)=>({
+    TaxAmount:sepehranTicketMoney(item.amount),
+    TaxCode:sepehranTicketText(item.code||item.title)
+  })):[]
+  // اگر فقط مجموع مالیات آمده یا جزئیات کامل نیست، همان مبلغ اعلام‌شده
+  // را نمایش می‌دهیم، نه جمع ناقص و نه مبلغ تخصیص‌یافته از قیمت Pair.
+  const taxes=taxItems.reduce((sum,t)=>sum+Number(t.TaxAmount),0)===tax?taxItems:
+    [{TaxCode:'TOTAL',TaxAmount:tax}]
+  return {
+    key:`SEPEHRAN-${flight.id}-${segment.refNumber}-${ticketNo}`,
+    contractId:Number(contract.id),
+    airlineCode,
+    airlineName:getAirlineName(airlineCode),
+    isCancelled:cancelled,
+    cancellationStatus:cancellationStatus||(providerCancelled?'provider-cancelled':''),
+    cancellationTitle:cancelled?'این بلیت کنسل شده است':'',
+    cancellation,
+    passengerFullName:[firstName,lastName].filter(Boolean).join(' ').toUpperCase(),
+    passengerFirstName:firstName,
+    passengerLastName:lastName,
+    passengerType:pax,
+    passengerTypeTitle:getPassengerTypeTitle(pax),
+    nationalCode:sepehranTicketText(row.nationalCode||passenger?.codeMelli)||'-',
+    passportNumber:sepehranTicketText(row.passportNumber),
+    nationality:sepehranTicketText(row.nationality||passenger?.nationality)||'-',
+    gender,
+    genderTitle:gender===true?'آقا':gender===false?'خانم':'-',
+    ticketNo,pnr,
+    flightNo:sepehranTicketText(segment.flightNumber),
+    flightClass:sepehranTicketText(segment.classCode||coupon?.classCode),
+    journeyType:'Domestic',
+    origin,originName:getCityName(origin),originAirportName:getAirportName(origin),
+    destination,destinationName:getCityName(destination),destinationAirportName:getAirportName(destination),
+    departure:departureValue,departureDate:departure.date,departureTime:departure.time,departurePersianDate:departure.persianDate,
+    baggageAllowance:getSepehranBaggage(route,doc,pax),
+    totalPrice,fare,commission:0,taxes,status,
+    // کامپوننت PDF ساعت ورود و نوع هواپیما را از ticket.flight می‌خواند.
+    // برای هر کارت، مشخصات همان segment را بساز؛ اصل قرارداد تغییر نمی‌کند.
+    flight:{...flight,pnr,origin,destination,flightNumber:segment.flightNumber,
+      airlineIataCode:airlineCode,flightClass:segment.classCode,
+      depDate:departure.date,depTime:departure.time,arrDate:arrival.date,arrTime:arrival.time,
+      airplaneType:sepehranTicketText(segment.aircraftType|| (route.isReturn?doc?.returnAircraftTypeName:flight?.airplaneType))},
+    passenger,
+    etr:{...row,reference:response.reference,currency:response.currency,segment,coupon,
+      currentPenalty:segment.currentPenalty??null,
+      refundRules:Array.isArray(response.refundRules)?response.refundRules.filter((r:any)=>r?.refNumber===segment.refNumber):[]}
+  }
+}
+const fetchSepehranPrintableTickets=async(contract:any,flight:any):Promise<PrintableTicket[]>=>{
+  const doc:any=getFlightDocument(flight)
+  const reference=getSepehranReference(flight)
+  const response=await fetchSepehranTicketInfo(reference)
+  const routes=getSepehranTicketRoutes(flight,doc,response.flights)
+  const pnrs=new Set<string>((Array.isArray(response.airlinePnrs)?response.airlinePnrs:[]).map(sepehranTicketCode).filter(Boolean))
+  const contractPassengers:any[]=Array.isArray(contract?.contractPassengers)?contract.contractPassengers:[]
+  if(!contractPassengers.length||!pnrs.size){
+    throw new Error('مسافران قرارداد یا PNR ایرلاین سپهران موجود نیست.')
+  }
+  const airportCodes=[...new Set<string>(routes.flatMap(r=>[r.segment.origin,r.segment.destination]).filter(Boolean))]
+  // نام فرودگاه و ایرلاین صرفاً برای نمایش است؛ خطای بارگیری نام‌ها
+  // نباید بلیت صادرشده و داده معتبر سرویس را از دسترس خارج کند.
+  await Promise.allSettled([
+    Promise.resolve().then(()=>flightStore.loadBasicAirlines?.()),
+    ...airportCodes.map(code=>Promise.resolve().then(()=>flightStore.loadAirportByCode?.(code)))
+  ])
+  const entries:{route:SepehranTicketRoute;passenger:any;ticket:PrintableTicket}[]=[]
+  const seen=new Set<string>()
+  const seenTicketNumbers=new Set<string>()
+  for(const row of response.passengers){
+    // نمونه رسمی یک coupon به ازای هر ticketNumber/مسافر/مسیر دارد.
+    // برای جلوگیری از تکرار مبلغ تجمیعی، ساختار چند coupon بدون
+    // قیمت تفکیکی را به صورت حدسی به چند کارت تبدیل نمی‌کنیم.
+    if(!Array.isArray(row?.coupons)||row.coupons.length!==1){
+      throw new Error('تطبیق شماره‌بلیت سپهران با یک مسیر مشخص امکان‌پذیر نیست.')
+    }
+    const coupon=row.coupons[0]
+    const route=routes.find(item=>sepehranTicketText(item.segment.refNumber)===sepehranTicketText(coupon?.flightSegmentRef))
+    if(!route||!pnrs.has(sepehranTicketCode(row.airlinePnr))||
+       sepehranTicketCode(coupon.origin)!==sepehranTicketCode(route.segment.origin)||
+       sepehranTicketCode(coupon.destination)!==sepehranTicketCode(route.segment.destination)||
+       sepehranTicketText(coupon.flightNumber)!==sepehranTicketText(route.segment.flightNumber)){
+      throw new Error('مسیر یا PNR بلیت در پاسخ سپهران معتبر نیست.')
+    }
+    const passenger=findSepehranTicketPassenger(contract,row)
+    const identity=validateSepehranTicketIdentity(passenger,row,route,doc,reference)
+    const key=`${passenger.id}:${route.segment.refNumber}`
+    if(seen.has(key)||seenTicketNumbers.has(identity.ticketNo)){
+      throw new Error('بلیت تکراری در پاسخ سپهران وجود دارد.')
+    }
+    seen.add(key)
+    seenTicketNumbers.add(identity.ticketNo)
+    entries.push({route,passenger,ticket:mapSepehranPrintableTicket(contract,flight,doc,response,route,row,coupon,passenger,identity)})
+  }
+  if(entries.length!==routes.length*contractPassengers.length){
+    throw new Error('اطلاعات تمام بلیت‌های مسافران و مسیرهای سپهران دریافت نشد.')
+  }
+  // خروجی به ترتیب رفت و برگشت و سپس ترتیب مسافران قرارداد است،
+  // نه ترتیب تصادفی آرایه passengers سرویس.
+  entries.sort((a,b)=>routes.indexOf(a.route)-routes.indexOf(b.route)||
+    contractPassengers.indexOf(a.passenger)-contractPassengers.indexOf(b.passenger))
+  return entries.map(item=>item.ticket)
+}
+
+// ایرتور: یک کارت چاپ برای هر کوپن؛ شماره بلیت و PNR واقعی برای هر دو جهت مشترک است.
+const airtourPax=(value:unknown):string=>{
+  const code=sepehranTicketCode(value)
+  return ({'1':'AD','2':'CH','3':'IN'} as Record<string,string>)[code]||getSepehranPax(value)
+}
+const airtourTicketError=(message:string)=>new Error('ایرتور: '+message)
+const getAirtourPnr=(flight:any):string=>{
+  const doc:any=getFlightDocument(flight)
+  const pnrs=[flight?.pnr,doc?.pnr,doc?.issue?.airtour?.pnr,doc?.issue?.pnr,
+    doc?.reserveResponse?.reserveInfos?.[0]?.pnr].map(sepehranTicketCode).filter(Boolean)
+  if(!pnrs.length||pnrs.some(p=>p!==pnrs[0]))throw airtourTicketError('کد رزرو معتبر یا یکسان در قرارداد موجود نیست.')
+  return pnrs[0]!
+}
+const fetchAirtourTicketInfo=async(pnr:string)=>{
+  let response:any=await $fetch<any>('https://api.ahuan.ir/api/AirTour/ticket-info',{
+    method:'POST',body:{pnr}
+  })
+  if(typeof response==='string')response=JSON.parse(response)
+  response=response?.data??response
+  if(typeof response==='string')response=JSON.parse(response)
+  if(response?.success!==true)throw airtourTicketError(response?.message||'دریافت اطلاعات بلیت ناموفق بود.')
+  if(sepehranTicketCode(response.pnr)!==pnr||sepehranTicketCode(response.currency)!=='IRR')
+    throw airtourTicketError('PNR یا واحد پول پاسخ با قرارداد مطابقت ندارد.')
+  if(!Array.isArray(response.flights)||!response.flights.length||!Array.isArray(response.passengers)||!response.passengers.length)
+    throw airtourTicketError('اطلاعات پرواز یا مسافران ناقص است.')
+  return response
+}
+const airtourNumber=(value:unknown)=>sepehranTicketCode(value).replace(/^0+(?=\d)/,'')
+const airtourDate=(value:unknown)=>sepehranTicketText(value).replace(' ','T').slice(0,16)
+const airtourRouteMatches=(row:any,segment:any)=>{
+  const no=airtourNumber(row?.flightNumber)
+  const date=airtourDate(row?.departureDateTime||row?.departure)
+  const airline=sepehranTicketCode(row?.airlineCode||row?.airline)
+  return sepehranTicketCode(row?.origin)===sepehranTicketCode(segment?.origin)&&
+    sepehranTicketCode(row?.destination)===sepehranTicketCode(segment?.destination)&&
+    !!no&&no===airtourNumber(segment?.flightNumber)&&
+    (!date||date===airtourDate(segment?.departureDateTime))&&
+    (!airline||airline===sepehranTicketCode(segment?.airlineCode))
+}
+const getAirtourRoutes=(flight:any,doc:any,flights:any[])=>{
+  const saved=doc?.searchOffer?.flights
+  const expected:any[]=Array.isArray(saved)&&saved.length
+    ?[...saved].sort((a,b)=>Number(a.directionIndex??0)-Number(b.directionIndex??0))
+    :[{origin:flight.origin||doc?.origin,destination:flight.destination||doc?.destination,
+        flightNumber:flight.flightNumber||doc?.flightNumber,
+        departureDateTime:doc?.departure|| (flight.depDate&&flight.depTime?String(flight.depDate).slice(0,10)+'T'+flight.depTime:'')},
+      ...(doc?.isRoundTrip===true?[{origin:doc.returnOrigin,destination:doc.returnDestination,
+        flightNumber:doc.returnFlightNumber,departureDateTime:doc.returnDeparture}]:[])]
+  const refs=flights.map(f=>sepehranTicketText(f?.refNumber))
+  if(expected.length>2||expected.length!==flights.length||
+     (doc?.isRoundTrip===true&&expected.length!==2)||refs.some(r=>!r)||new Set(refs).size!==refs.length)
+    throw airtourTicketError('مسیرهای پاسخ با مسیرهای ثبت‌شده در قرارداد مطابقت ندارند.')
+  const routes=expected.map((saved,index)=>{
+    const matches=flights.filter(segment=>airtourRouteMatches(saved,segment))
+    if(matches.length!==1)throw airtourTicketError('مسیر بلیت قابل تطبیق با قرارداد نیست.')
+    return {segment:matches[0],saved,isReturn:index===1}
+  })
+  if(new Set(routes.map(r=>r.segment.refNumber)).size!==routes.length)
+    throw airtourTicketError('مسیر تکراری در پاسخ دریافت شد.')
+  return routes
+}
+const airtourBaggage=(segment:any,saved:any,pax:string):string=>{
+  const items=(source:any)=>Array.isArray(source?.baggages)?source.baggages:[]
+  for(const list of [items(segment),items(saved)]){
+    const specific=list.filter((b:any)=>airtourPax(b?.passengerType)===pax)
+    const generic=list.filter((b:any)=>!sepehranTicketText(b?.passengerType))
+    for(const rows of [specific,generic]){
+      const labels=rows.flatMap((b:any)=>{
+        const q=b?.quantity??b?.weight
+        const unit=sepehranTicketCode(b?.unit||b?.type)
+        if(q==null||q===''||!Number.isFinite(Number(q))||Number(q)<0||!unit)return []
+        return [Number(q)+' '+(unit==='KG'?'کیلوگرم':['PC','PCS','PIECE','PIECES'].includes(unit)?'قطعه':unit)]
+      })
+      if(labels.length)return [...new Set(labels)].join(' + ')
+    }
+  }
+  return '-'
+}
+const airtourMoney=(value:unknown):number=>{
+  if(value==null||value===''||!Number.isFinite(Number(value))||Number(value)<0)
+    throw airtourTicketError('مبلغ بلیت معتبر نیست.')
+  return Number(value)
+}
+const airtourStatus=(...values:unknown[]):string=>{
+  const codes=values.map(v=>sepehranTicketCode(v).replace(/[\s_-]/g,''))
+  if(codes.includes('REFUNDED'))return 'REFUNDED'
+  if(codes.some(c=>['CANCELLED','CANCELED','VOIDED'].includes(c)))return 'CANCELLED'
+  if(codes.some(c=>['USED','FLOWN'].includes(c)))return 'USED'
+  if(codes.some(c=>['OPENFORUSE','TICKETED','AVAILABLE','CONFIRMED'].includes(c)))return 'OPEN FOR USE'
+  return sepehranTicketText(values.find(v=>!!sepehranTicketText(v)))||'نامشخص'
+}
+const fetchAirtourPrintableTickets=async(contract:any,flight:any):Promise<PrintableTicket[]>=>{
+  const doc:any=getFlightDocument(flight)
+  const pnr=getAirtourPnr(flight)
+  const response=await fetchAirtourTicketInfo(pnr)
+  const routes=getAirtourRoutes(flight,doc,response.flights)
+  const paired=routes.length===2
+  const people:any[]=Array.isArray(contract?.contractPassengers)?contract.contractPassengers:[]
+  if(!people.length||response.passengers.length!==people.length)
+    throw airtourTicketError('تعداد مسافران پاسخ با قرارداد مطابقت ندارد.')
+  const seen=new Set<string>(),seenTickets=new Set<string>()
+  const codes=[...new Set<string>(routes.flatMap(r=>[r.segment.origin,r.segment.destination]).filter(Boolean))]
+  await Promise.allSettled([
+    Promise.resolve().then(()=>flightStore.loadBasicAirlines?.()),
+    ...codes.map(code=>Promise.resolve().then(()=>flightStore.loadAirportByCode?.(code)))
+  ])
+  const entries=response.passengers.map((row:any)=>{
+    const nationalCode=sepehranTicketCode(row?.nationalCode)
+    const passport=sepehranTicketCode(row?.passportNumber)
+    const pax=airtourPax(row?.passengerType)
+    const matches=people.filter(p=>nationalCode?sepehranTicketCode(p?.codeMelli||p?.nationalCode)===nationalCode:
+      !!passport&&sepehranTicketCode(p?.passportNo||p?.passportNumber)===passport)
+    if(matches.length!==1||!pax||airtourPax(matches[0]?.age)!==pax)
+      throw airtourTicketError('هویت یا نوع مسافر با قرارداد مطابقت ندارد.')
+    const passenger=matches[0]
+    const ticketNo=sepehranTicketText(row.ticketNumber)
+    if(!/^\d+$/.test(ticketNo)||/^0+$/.test(ticketNo)||seenTickets.has(ticketNo)||seen.has(String(passenger.id)))
+      throw airtourTicketError('شماره بلیت یا مسافر تکراری/نامعتبر است.')
+    seen.add(String(passenger.id));seenTickets.add(ticketNo)
+    const directions:('go'|'ret')[]=paired?['go','ret']:
+      (['go','ret'] as const).filter(d=>sepehranTicketCode(passenger[d+'TicketPNR'])===pnr||
+        sepehranTicketText(passenger[d+'TicketNumber'])===ticketNo)
+    if(directions.length!==(paired?2:1))throw airtourTicketError('جهت بلیت در قرارداد مشخص نیست.')
+    for(const d of directions){
+      const savedNo=sepehranTicketText(passenger[d+'TicketNumber'])
+      const savedPnr=sepehranTicketCode(passenger[d+'TicketPNR'])
+      if(savedNo&&savedNo!==ticketNo||savedPnr&&savedPnr!==pnr)
+        throw airtourTicketError('PNR یا شماره بلیت با اطلاعات مسافر قرارداد متفاوت است.')
+    }
+    const issued=doc?.issue?.airtour?.passengerTickets
+    if(Array.isArray(issued)&&issued.length){
+      const recorded=issued.filter((t:any)=>String(t.passengerId)===String(passenger.id))
+      if(recorded.length!==1||sepehranTicketText(recorded[0]?.ticketNumber)!==ticketNo)
+        throw airtourTicketError('شماره بلیت با نتیجه صدور ذخیره‌شده مطابقت ندارد.')
+    }
+    if(!Array.isArray(row.coupons)||row.coupons.length!==routes.length)
+      throw airtourTicketError('کوپن‌های بلیت برای همه مسیرها کامل نیست.')
+    const segments=routes.map(({segment,saved,isReturn})=>{
+      const coupons=row.coupons.filter((c:any)=>sepehranTicketText(c.flightSegmentRef)===sepehranTicketText(segment.refNumber)&&airtourRouteMatches(c,segment))
+      if(coupons.length!==1)throw airtourTicketError('کوپن بلیت با پرواز مطابقت ندارد.')
+      const coupon=coupons[0]
+      const departure=parseDeparture(segment.departureDateTime),arrival=parseDeparture(segment.arrivalDateTime)
+      const origin=sepehranTicketCode(segment.origin),destination=sepehranTicketCode(segment.destination)
+      const airlineCode=sepehranTicketCode(segment.airlineCode)
+      if(!airlineCode||departure.date==='-'||arrival.date==='-')throw airtourTicketError('اطلاعات مسیر ناقص است.')
+      const ctx=refundContext(segment,[segment.refNumber,saved?.refNumber,saved?.rph])
+      const live=firstRefundRules(readProviderRefundFields(segment,ctx,true,response.currency),
+        readProviderRefundFields(response,ctx,!paired,response.currency))
+      const stored=live.length?[]:firstRefundRules(readProviderRefundFields(saved,ctx,true,doc?.currency||response.currency),
+        getSavedPrintableRefundRules({ ...segment,flightNo:segment.flightNumber,departure:segment.departureDateTime,
+          flight,etr:{segment}},contract))
+      return {
+        refNumber:sepehranTicketText(segment.refNumber),directionTitle:isReturn?'برگشت':paired?'رفت':directions[0]==='ret'?'برگشت':'رفت',
+        airlineCode,flightNo:sepehranTicketText(segment.flightNumber),flightClass:sepehranTicketText(segment.classCode),
+        origin,originName:getCityName(origin),originAirportName:getAirportName(origin),
+        destination,destinationName:getCityName(destination),destinationAirportName:getAirportName(destination),
+        departure:sepehranTicketText(segment.departureDateTime),departureDate:departure.date,
+        departureTime:departure.time,departurePersianDate:departure.persianDate,
+        arrivalDate:arrival.date,arrivalTime:arrival.time,arrivalPersianDate:arrival.persianDate,
+        aircraftType:sepehranTicketText(saved?.aircraftType||segment.aircraftType||(!isReturn?flight.airplaneType:doc?.returnAircraftTypeName)),
+        baggageAllowance:airtourBaggage(segment,saved,pax),
+        // در Pair، وضعیت همان کوپن ملاک است، نه وضعیت تجمیعی مسافر.
+        status:airtourStatus(coupon.status,coupon.usedStatus,coupon.segmentStatus,coupon.ticketStatus,
+          ...(!paired?[row.ticketStatus,row.refundStatus]:[])),
+        coupon,rawSegment:segment,
+        refundRules:live.length?live:stored,refundRulesSource:live.length?'live' as const:stored.length?'saved' as const:undefined
+      }
+    })
+    const totalPrice=airtourMoney(row.totalPrice),fare=airtourMoney(row.fare),tax=airtourMoney(row.tax)
+    if(totalPrice!==fare+tax)throw airtourTicketError('مبلغ کل مسافر با نرخ و مالیات مطابقت ندارد.')
+    const taxItems:EtrTax[]=Array.isArray(row.taxes)?row.taxes.map((t:any)=>({TaxAmount:airtourMoney(t.amount),TaxCode:sepehranTicketText(t.code||t.title)})):[]
+    const taxes=taxItems.reduce((sum,t)=>sum+Number(t.TaxAmount),0)===tax?taxItems:[{TaxCode:'TOTAL',TaxAmount:tax}]
+    const firstName=sepehranTicketText(row.firstName||passenger.fName),lastName=sepehranTicketText(row.lastName||passenger.lName)
+    const genderCode=sepehranTicketCode(row.gender)
+    const gender=genderCode==='MALE'?true:genderCode==='FEMALE'?false:typeof passenger.gender==='boolean'?passenger.gender:null
+    // پاسخ ticket-info ایرتور نرخ مسیرها را تفکیک نمی‌کند.
+    // نرخ کل رفت‌وبرگشت روی کارت رفت درج می‌شود؛ برگشت بدون نرخ تفکیکی است.
+    return segments.map((segment,index)=>{
+      const {coupon,rawSegment,...routeInfo}=segment
+      const includedInOutbound=paired&&index===1
+      const cancellation=!paired?getTicketCancellation(flight,ticketNo):null
+      const cancelled=['REFUNDED','CANCELLED'].includes(segment.status)||(!paired&&isTicketCancelled(flight,ticketNo))
+      const status=cancelled?(segment.status==='REFUNDED'?'REFUNDED':'CANCELLED'):segment.status
+      const ticket:PrintableTicket={
+        ...routeInfo,key:`AIRTOUR-${pnr}-${ticketNo}-${segment.refNumber}`,contractId:Number(contract.id),
+        airlineName:getAirlineName(segment.airlineCode),pnr,ticketNo,
+        isCancelled:cancelled,cancellationStatus:sepehranTicketText(cancellation?.status).toLowerCase()||(cancelled?'provider-cancelled':''),
+        cancellationTitle:cancelled?'این مسیر کنسل شده است':'',cancellation,
+        passengerFullName:[firstName,lastName].filter(Boolean).join(' ').toUpperCase(),
+        passengerFirstName:firstName,passengerLastName:lastName,passengerType:pax,passengerTypeTitle:getPassengerTypeTitle(pax),
+        nationalCode:sepehranTicketText(row.nationalCode||passenger.codeMelli)||'-',passportNumber:sepehranTicketText(row.passportNumber),
+        nationality:sepehranTicketText(row.nationality||passenger.nationality)||'-',gender,genderTitle:gender===true?'آقا':gender===false?'خانم':'-',
+        journeyType:'Domestic',status,
+        // صفر داخلی برای جلوگیری از جمع دوباره است، نه قیمت رایگان.
+        // کامپوننت در برگشت به جای صفر، درج مبلغ روی کارت رفت را نشان می‌دهد.
+        priceScope:paired?(includedInOutbound?'included-in-outbound':'round-trip'):undefined,
+        totalPrice:includedInOutbound?0:totalPrice,fare:includedInOutbound?0:fare,commission:0,
+        taxes:includedInOutbound?[]:taxes,
+        flight:{...flight,pnr,origin:segment.origin,destination:segment.destination,flightNumber:segment.flightNo,airlineIataCode:segment.airlineCode,
+          flightClass:segment.flightClass,depDate:segment.departureDate,depTime:segment.departureTime,arrDate:segment.arrivalDate,arrTime:segment.arrivalTime,airplaneType:segment.aircraftType},
+        passenger,etr:{...row,pnr,currency:response.currency,segment:rawSegment,coupon}
+      }
+      return {passenger,routeIndex:index,ticket}
+    })
+  }).flat()
+  if(entries.reduce((sum:number,e:any)=>sum+e.ticket.totalPrice,0)!==airtourMoney(response.totalPrice))
+    throw airtourTicketError('مجموع مبلغ بلیت‌ها با مبلغ کل پاسخ مطابقت ندارد.')
+  // همه کارت‌های رفت، سپس همه کارت‌های برگشت، به ترتیب مسافران قرارداد.
+  return entries.sort((a:any,b:any)=>a.routeIndex-b.routeIndex||people.indexOf(a.passenger)-people.indexOf(b.passenger)).map((e:any)=>e.ticket)
+}
+
+
 const fetchFlightPrintableTickets=async(
 
   contract:any,
@@ -4372,6 +5225,12 @@ const fetchFlightPrintableTickets=async(
         flight
 
       )
+
+    case 'SEPEHRAN':
+      return await fetchSepehranPrintableTickets(contract,flight)
+
+    case 'AIRTOUR':
+      return await fetchAirtourPrintableTickets(contract,flight)
 
     case 'MAHAN':
 
@@ -4732,6 +5591,8 @@ const processContractTickets=async(
   const processedPartoPnrs=
 
     new Set<string>()
+  const processedSepehranReferences=new Set<string>()
+  const processedAirtourPnrs=new Set<string>()
 
   const requests:
 
@@ -4742,6 +5603,29 @@ const processContractTickets=async(
     const supplier=
 
       getFlightSupplier(flight)
+
+    if(supplier==='AIRTOUR'){
+      try{
+        const pnr=getAirtourPnr(flight)
+        if(processedAirtourPnrs.has(pnr))continue
+        processedAirtourPnrs.add(pnr)
+      }catch(error){
+        requests.push(Promise.reject(error))
+        continue
+      }
+    }
+
+    if(supplier==='SEPEHRAN'){
+      try{
+        const reference=getSepehranReference(flight)
+        if(processedSepehranReferences.has(reference))continue
+        processedSepehranReferences.add(reference)
+      }catch(error){
+        // خطای مرجع سپهران مانع نمایش بلیت سایر Providerها نمی‌شود.
+        requests.push(Promise.reject(error))
+        continue
+      }
+    }
 
     if(
 
@@ -4826,6 +5710,14 @@ const processContractTickets=async(
         result=>result.value
 
       )
+      .map(ticket=>{
+        try {
+          return getFlightSupplier(ticket.flight)==='AIRTOUR'?ticket:attachPrintableRefundRules(ticket,contract)
+        } catch {
+          // اختلال در داده قوانین نباید مانع نمایش بلیت صادرشده شود.
+          return {...ticket,refundRules:[],refundRulesSource:undefined}
+        }
+      })
 
   const failedResults=
 
@@ -4865,9 +5757,18 @@ const processContractTickets=async(
 
   }
 
-  tickets.value=
-
-    successfulTickets
+  // در خرید ترکیبی سپهران، ترتیب نمایش از زمان واقعی پروازها
+  // مشخص می‌شود؛ ترتیب پردازش یا سرعت پاسخ Provider فرقی ندارد.
+  const mixedProviders=new Set(flights.map((f:any)=>getFlightSupplier(f))).size>1&&
+    flights.some((f:any)=>['SEPEHRAN','AIRTOUR'].includes(getFlightSupplier(f)))
+  const namedTickets=await attachPrintableAirportNames(successfulTickets,contract)
+  tickets.value=mixedProviders
+    ?[...namedTickets].sort((a,b)=>{
+      const first=Date.parse(a.departure.replace(' ','T'))
+      const second=Date.parse(b.departure.replace(' ','T'))
+      return Number.isFinite(first)&&Number.isFinite(second)?first-second:0
+    })
+    :namedTickets
 
   if(failedResults.length){
 

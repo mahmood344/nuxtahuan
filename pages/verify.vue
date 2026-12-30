@@ -111,7 +111,9 @@
           </div>
 
           <h1 class="mb-2 text-xl font-bold text-orange-600">
-            {{ isHotelBooking ? 'خطا در تأیید رزرو هتل' : 'خطا در صدور بلیت' }}
+            {{ issueReviewRequired
+              ? 'وضعیت صدور نیازمند بررسی است'
+              : isHotelBooking ? 'خطا در تأیید رزرو هتل' : 'خطا در صدور بلیت' }}
           </h1>
 
           <p class="mb-4 text-gray-700">
@@ -122,7 +124,13 @@
             class="mb-4 rounded-lg bg-orange-50 p-4 text-right text-sm text-gray-700"
           >
             <p
-              v-if="isBankPayment"
+              v-if="issueReviewRequired"
+              class="font-semibold leading-relaxed text-orange-800"
+            >
+              نتیجه صدور همه پروازها هنوز تأیید نشده است. لطفاً پرداخت یا خرید را تکرار نکنید و جهت پیگیری با پشتیبانی تماس بگیرید.
+            </p>
+            <p
+              v-else-if="isBankPayment"
               class="font-semibold leading-relaxed text-orange-800"
             >
 پرداخت شما با موفقیت انجام شده است اما صدور بلیت ناموفق بود.
@@ -456,6 +464,7 @@ const PARTO_RETRY_INTERVAL=2*60*1000
 const PARTO_MAX_RETRIES=3
 
 const statusStep = ref<'PENDING' | 'BANK_FAILED' | 'ISSUE_FAILED' | 'SUCCESS'>('PENDING')
+const issueReviewRequired = ref(false)
 const PAYMENT_SESSION_KEY = 'flight_payment_session'
 const REFUND_ENABLED = false
 const CREDIT_UPDATE_URL = 'https://api.ahuan.ir/api/Auth/UpdateCredit'
@@ -1075,61 +1084,72 @@ const readFlightDocument=(
   flight:any,
   session:PaymentSession
 ):FlightProcessDocument=>{
-  try{
-    const parsed=JSON.parse(String(flight?.flightJson||''))
+  const now = new Date().toISOString()
+  const initialIssue: FlightProcessDocument['issue'] = {
+    provider:String(flight?.flightSupplier||'').trim().toUpperCase(),
+    status:'pending',
+    pnr:String(flight?.pnr||'').trim(),
+    ticketNumbers:[],
+    message:'',
+    response:null,
+    attemptedAt:''
+  }
 
-    if(
-      parsed&&
-      !Array.isArray(parsed)&&
-      parsed.version===1&&
-      parsed.issue
-    ){
-      return{
+  const initial: FlightProcessDocument = {
+    version:1,
+    payment:createPaymentSnapshot(session),
+    issue:initialIssue,
+    updatedAt:now
+  }
+
+  const raw = flight?.flightJson
+  if (raw == null || raw === '') return initial
+
+  try{
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+
+    // Snapshot ثبت‌شده در Add/Reserve حتی اگر version/issue نداشته
+    // باشد باید حفظ شود: fare, refundRules, searchOffer, finalPricing,
+    // providerPnr, referenceId و تمام متادیتای قبلی.
+    if(parsed && typeof parsed === 'object' && !Array.isArray(parsed)){
+      const existingIssue = parsed.issue
+      const validIssue = existingIssue && typeof existingIssue === 'object' &&
+        !Array.isArray(existingIssue) &&
+        ['pending','success','failed','unknown'].includes(existingIssue.status)
+      return {
+        ...initial,
         ...parsed,
-        payment:parsed.payment||createPaymentSnapshot(session)
+        version:1,
+        payment:parsed.payment || initial.payment,
+        issue:validIssue
+          ? { ...initialIssue, ...existingIssue }
+          : existingIssue != null
+            ? { ...initialIssue, status:'unknown', message:'ساختار نتیجه صدور قبلی قابل تأیید نیست.', response:existingIssue }
+            : initialIssue,
+        updatedAt:parsed.updatedAt || now
       }
     }
 
-    /*
-     * سازگاری با flightJson قدیمی:
-     * [{"Tickets":"..."}]
-     */
+    // سازگاری با flightJson قدیمی نیرا.
     if(Array.isArray(parsed)){
       const ticketNumbers=parsed
         .map((x:any)=>String(x?.Tickets||'').trim())
         .filter(Boolean)
-
-      return{
-        version:1,
-        payment:createPaymentSnapshot(session),
+      return {
+        ...initial,
         issue:{
-          provider:String(flight?.flightSupplier||'').trim().toUpperCase(),
+          ...initialIssue,
           status:ticketNumbers.length?'success':'pending',
-          pnr:String(flight?.pnr||'').trim(),
           ticketNumbers,
-          message:'',
           response:parsed,
-          attemptedAt:new Date().toISOString()
-        },
-        updatedAt:new Date().toISOString()
+          attemptedAt:ticketNumbers.length ? now : ''
+        }
       }
     }
   }catch{}
 
-  return{
-    version:1,
-    payment:createPaymentSnapshot(session),
-    issue:{
-      provider:String(flight?.flightSupplier||'').trim().toUpperCase(),
-      status:'pending',
-      pnr:String(flight?.pnr||'').trim(),
-      ticketNumbers:[],
-      message:'',
-      response:null,
-      attemptedAt:new Date().toISOString()
-    },
-    updatedAt:new Date().toISOString()
-  }
+  // داده قدیمی یا نامعتبر را حذف نکن؛ در صورت نیاز به پیگیری حفظ می‌شود.
+  return {...initial, originalFlightJson:raw}
 }
 
 const writeFlightDocument=(
@@ -1590,476 +1610,885 @@ const extractPartoTicketNumbers=(
   return[...result]
 }
 
-const issueContractBySupplier = async (contract: any) => {
-  const contractId = Number(contract?.id || 0)
+// سه تأمین‌کننده داخلی از مسیر مشترک صدور استفاده می‌کنند.
+// Parto و سایر Providerهای قدیمی همچنان منطق قبلی خود را دارند.
+type ManagedIssueProvider = 'NIRA' | 'SEPEHRAN' | 'AIRTOUR'
+type ManagedIssueStatus = 'pending' | 'success' | 'failed' | 'unknown'
+type IssueTicket = { Tickets:string }
+type SepehranIssueDirection = 'go' | 'ret'
+type SepehranIssuePassenger = {
+  passengerId:string
+  docId:string
+  passengerType:string
+}
+type SepehranIssueContext = {
+  directions:SepehranIssueDirection[]
+  passengers:SepehranIssuePassenger[]
+}
+type SepehranIssuedTicket = SepehranIssuePassenger & {
+  direction:SepehranIssueDirection
+  airlinePnr:string
+  ticketNumber:string
+}
+type SepehranIssuedData = {
+  referenceId:number
+  airlinePnrs:string[]
+  passengerTickets:SepehranIssuedTicket[]
+}
+type ManagedIssueResult = {
+  flightId: number|string|null
+  flightNumber:string
+  airlineCode:string
+  supplier:string
+  pnr:string
+  status:ManagedIssueStatus
+  success:boolean
+  tickets:IssueTicket[]
+  message:string
+  raw:any
+  sepehran?:SepehranIssuedData
+  airtour?:AirtourIssuedData
+}
+type ContractIssueResult = {
+  success:boolean
+  ticketStatus?:any
+  confirmStatus?:any
+  issueResults:any[]
+  contract?:any
+  response?:any
+  requiresReview?:boolean
+  reviewMessage?:string
+}
+type ManagedIssueRequest = {
+  supplier:ManagedIssueProvider
+  pnr:string
+  airlineCode:string
+  referenceId?:number
+  sepehranContext?:SepehranIssueContext
+  airtourContext?:AirtourIssueContext
+  emailAddress?:string
+}
+type ParsedIssueResponse = {
+  status: 'success'|'failed'|'unknown'
+  tickets:IssueTicket[]
+  message:string
+  raw:any
+  finalPnr?:string
+  sepehran?:SepehranIssuedData
+  airtour?:AirtourIssuedData
+}
+const getIssueSupplier = (flight:any):string =>
+  String(flight?.flightSupplier||'').trim().toUpperCase()
 
-  const flights = Array.isArray(contract?.contractFlights)
-    ? contract.contractFlights
-    : []
+const isManagedIssueSupplier = (supplier:string): supplier is ManagedIssueProvider =>
+  ['NIRA','SEPEHRAN','AIRTOUR'].includes(supplier)
 
-  if (!contractId) {
-    throw new Error('شناسه قرارداد معتبر نیست.')
+const hasManagedIssueFlights = (contract:any):boolean =>
+  (Array.isArray(contract?.contractFlights) ? contract.contractFlights : [])
+    .some((flight:any)=>isManagedIssueSupplier(getIssueSupplier(flight)))
+
+const getManagedIssueAirline = (flight:any):string => {
+  const savedCode=String(flight?.airlineIataCode||'').trim().toUpperCase()
+  if(savedCode==='CPN'||savedCode==='IRZ'||/^[A-Z0-9]{2}$/.test(savedCode))return savedCode
+  const code=String(flightStore.getAirlineCode(Number(flight?.airlineId||0))||'').trim().toUpperCase()
+  return code==='CPN'||code==='IRZ'||/^[A-Z0-9]{2}$/.test(code)?code:''
+}
+
+const sepehranText=(value:unknown):string=>String(value??'').trim()
+const sepehranDocId=(value:unknown):string=>sepehranText(value)
+  .replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776))
+  .replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632))
+const sepehranPassengerType=(value:unknown):string=>{
+  const types:Record<string,string>={ADL:'Adult',CHD:'Child',INF:'Infant',ADULT:'Adult',CHILD:'Child',INFANT:'Infant'}
+  return types[sepehranText(value).toUpperCase()]||''
+}
+
+// از PNR رزرو ثبت‌شده در هر مسافر جهت رزرو مستقل را تشخیص می‌دهیم.
+// Pair سپهران یک رکورد پرواز دارد و هر دو جهت، referenceId مشترک دارند.
+const buildSepehranIssueContext=(contract:any,document:FlightProcessDocument,reservationPnr:string):SepehranIssueContext=>{
+  const passengers:any[]=Array.isArray(contract?.contractPassengers)?contract.contractPassengers:[]
+  const flights:any[]=Array.isArray(contract?.contractFlights)?contract.contractFlights:[]
+  const isPair=document.isRoundTrip===true
+  if(!passengers.length || (isPair && flights.length!==1))
+    throw new Error('اطلاعات مسافران یا مسیرهای رزرو سپهران معتبر نیست.')
+  if(contract.passengersNo!=null && Number(contract.passengersNo)!==passengers.length)
+    throw new Error('تعداد مسافران قرارداد سپهران معتبر نیست.')
+  const expected:SepehranIssuePassenger[]=[]
+  let directions:SepehranIssueDirection[]=[]
+  for(const passenger of passengers){
+    const passengerId=sepehranText(passenger.id)
+    const docId=sepehranDocId(passenger.codeMelli)
+    const passengerType=sepehranPassengerType(passenger.age)
+    if(!/^\d+$/.test(passengerId)||Number(passengerId)<=0||!/^\d{10}$/.test(docId)||!passengerType)
+      throw new Error('شناسه، کد ملی یا نوع مسافر قرارداد سپهران معتبر نیست.')
+    if(expected.some(p=>p.passengerId===passengerId||p.docId===docId))
+      throw new Error('شناسه یا کد ملی تکراری در مسافران سپهران وجود دارد.')
+    const current:SepehranIssueDirection[]=(['go','ret'] as const).filter(direction=>
+      sepehranText(passenger[`${direction}TicketPNR`])===reservationPnr)
+    if((isPair && current.length!==2)||(!isPair && current.length!==1)||
+       (!isPair && flights.length===1 && current[0]!=='go'))
+      throw new Error('مسیر رزرو سپهران با PNR ثبت‌شده در اطلاعات مسافر مطابقت ندارد.')
+    if(directions.length && directions.join(',')!==current.join(','))
+      throw new Error('جهت رزرو سپهران برای همه مسافران یکسان نیست.')
+    if(current.some(direction=>sepehranText(passenger[`${direction}TicketNumber`])))
+      throw new Error('برای یکی از مسافران سپهران قبلاً شماره بلیت ثبت شده است.')
+    directions=current
+    expected.push({passengerId,docId,passengerType})
+  }
+  return {directions,passengers:expected}
+}
+
+const prepareManagedIssueRequest = (flight:any, document:FlightProcessDocument, contract:any, session:PaymentSession):ManagedIssueRequest => {
+  const supplier=getIssueSupplier(flight)
+  if(!isManagedIssueSupplier(supplier))throw new Error('تأمین‌کننده برای صدور مشترک پشتیبانی نمی‌شود.')
+  const pnr=String(flight?.pnr||'').trim()
+  if(!pnr || pnr==='0')throw new Error(`کد رزرو ${supplier} در قرارداد موجود نیست.`)
+  if(document.originalFlightJson!=null)
+    throw new Error('اطلاعات قبلی flightJson برای صدور قابل تأیید نیست.')
+  const airlineCode=supplier==='NIRA'
+    ?getManagedIssueAirline(flight)
+    :String(flight?.airlineIataCode||document.airline||'').trim().toUpperCase()
+
+  if(supplier==='NIRA'){
+    if(!airlineCode)throw new Error('کد ایرلاین پرواز نیرا مشخص نیست.')
+    return {supplier,pnr,airlineCode,emailAddress:String(session.email||contract?.contactEmail||contract?.email||'info@ahuan.ir').trim()}
   }
 
-  if (flights.length === 0) {
-    throw new Error('پروازی در این قرارداد یافت نشد.')
+  if(supplier==='SEPEHRAN'){
+    // مرجع رزرو سپهران مستقل از PNR نهایی ایرلاین است.
+    const rawReference=document.referenceId ?? document.providerPnr ?? pnr
+    const referenceId=Number(rawReference)
+    if(!/^\d+$/.test(String(rawReference).trim())||!Number.isSafeInteger(referenceId)||referenceId<=0)
+      throw new Error('referenceId رزرو سپهران معتبر نیست.')
+    if(document.providerPnr!=null && String(document.providerPnr).trim()!==String(referenceId))
+      throw new Error('referenceId و providerPnr سپهران با هم مطابقت ندارند.')
+    if(pnr!==String(referenceId))
+      throw new Error('کد رزرو قرارداد با referenceId سپهران مطابقت ندارد.')
+    return {supplier,pnr,airlineCode,referenceId,
+      sepehranContext:buildSepehranIssueContext(contract,document,pnr)}
   }
 
-  const suppliers = flights.map((flight: any) =>
-    String(flight?.flightSupplier || '')
-      .trim()
-      .toUpperCase()
-  )
+  // قبل از صدور ایرتور، PNR رزرو در flightJson و رکورد قرارداد باید یکسان باشد.
+  const reservedPnr=String(document.pnr??pnr).trim()
+  if(!reservedPnr||reservedPnr!==pnr)
+    throw new Error('PNR رزرو ایرتور با PNR قرارداد مطابقت ندارد.')
+  return {supplier,pnr:reservedPnr,airlineCode,airtourContext:buildAirtourIssueContext(contract,document,reservedPnr)}
+}
 
-  const hasNira = suppliers.includes('NIRA')
-  const hasMahan = suppliers.includes('MAHAN')
-  const hasParto = suppliers.includes('PARTO')
+const issueNiraFlight = async (request:ManagedIssueRequest) => {
+  return await $fetch<any>('https://api.ahuan.ir/api/Nira/ETIssue',{
+    method:'GET',
+    retry:0,
+    query:{AirLine:request.airlineCode,PNR:request.pnr,Email:request.emailAddress}
+  })
+}
+
+const issueSepehranFlight = async (referenceId:number) => {
+  return await $fetch<any>('https://api.ahuan.ir/api/Sepehran/issue',{
+    method:'POST',
+    retry:0,
+    body:{referenceId}
+  })
+}
+
+const issueAirtourFlight = async (pnr:string) => {
+  return await $fetch<any>('https://api.ahuan.ir/api/AirTour/issue',{
+    method:'POST',
+    retry:0,
+    body:{pnr}
+  })
+}
+
+const parseNiraIssueResponse = (response:any):ParsedIssueResponse => {
+  /*
+   * پاسخ ممکن است Object، data یا string باشد.
+   */
+  let responseValue: any = response
+
+  if (
+    responseValue &&
+    typeof responseValue === 'object' &&
+    responseValue.data !== undefined
+  ) {
+    responseValue = responseValue.data
+  }
+
+  let parsedResponse: any = null
+
+  let validTickets: Array<{
+    Tickets: string
+  }> = []
 
   /*
-   * صدور پروازهای نیرا
+   * یکسان‌سازی متن شماره بلیت‌ها.
    */
-  if (hasNira) {
-    const session = getPaymentSession()
+  const normalizeTickets = (
+    value: unknown
+  ): string => {
+    return String(value || '')
+      .replace(/\\r/g, ' ')
+      .replace(/\\n/g, ' ')
+      .replace(/\r/g, ' ')
+      .replace(/\n/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  }
 
-    const emailAddress = String(
-      session?.email ||
-      contract?.contactEmail ||
-      contract?.email ||
-      'info@ahuan.ir'
-    ).trim()
-
-    const niraFlights = flights.filter(
-      (flight: any) =>
-        String(flight?.flightSupplier || '')
-          .trim()
-          .toUpperCase() === 'NIRA'
+  /*
+   * استخراج شماره‌بلیت از Object.
+   */
+  const extractTickets = (
+    value: any
+  ): Array<{ Tickets: string }> => {
+    const ticketItems = Array.isArray(
+      value?.AirNRSTICKETS
     )
+      ? value.AirNRSTICKETS
+      : []
 
-    const issueResults: Array<{
-      flightId: number | string | null
-      flightNumber: string
-      airlineCode: string
-      pnr: string
-      success: boolean
-      tickets: Array<{
-        Tickets: string
-      }>
-      message: string
-      raw: any
-    }> = []
+    return ticketItems
+      .map((item: any) => ({
+        Tickets: normalizeTickets(
+          item?.Tickets
+        )
+      }))
+      .filter(
+        (item: { Tickets: string }) =>
+          item.Tickets.length > 0
+      )
+  }
 
-    /*
-     * هر پرواز نیرا جداگانه Issue می‌شود.
-     */
-    for (const flight of niraFlights) {
-      const airlineCode = [flight?.airlineIataCode, flightStore.getAirlineCode(Number(flight?.airlineId || 0))]
-  .map(value => String(value || '').trim().toUpperCase())
-  .find(value =>
-    value === 'CPN' ||
-    value === 'IRZ' ||
-    /^[A-Z0-9]{2}$/.test(value)
-  ) || ''
+  /*
+   * پاسخ Object.
+   */
+  if (
+    responseValue &&
+    typeof responseValue === 'object'
+  ) {
+    parsedResponse = responseValue
 
-      const pnr = String(
-        flight?.pnr || ''
-      ).trim()
+    validTickets =
+      extractTickets(parsedResponse)
+  }
 
-      const issueResult = {
-        flightId: flight?.id ?? null,
+  /*
+   * پاسخ string.
+   */
+  if (typeof responseValue === 'string') {
+    const rawResponse =
+      responseValue.trim()
 
-        flightNumber: String(
-          flight?.flightNumber || ''
+    try {
+      /*
+       * حالت JSON string معتبر.
+       */
+      parsedResponse =
+        JSON.parse(rawResponse)
+
+      validTickets =
+        extractTickets(parsedResponse)
+    } catch {
+      /*
+       * حالت JSON نامعتبر به‌علت newline واقعی
+       * داخل مقدار Tickets.
+       */
+      const ticketsMatch =
+        rawResponse.match(
+          /"Tickets"\s*:\s*"([\s\S]*?)"\s*}/i
+        )
+
+      const ticketsText =
+        normalizeTickets(
+          ticketsMatch?.[1] || ''
+        )
+
+      if (ticketsText) {
+        validTickets = [
+          {
+            Tickets: ticketsText
+          }
+        ]
+      }
+
+      const messageMatch =
+        rawResponse.match(
+          /"Message"\s*:\s*"([\s\S]*?)"\s*}/i
+        )
+
+      parsedResponse = {
+        AirNRSTICKETS:
+          validTickets,
+
+        Message: String(
+          messageMatch?.[1] || ''
         ).trim(),
 
-        airlineCode,
-
-        pnr,
-
-        success: false,
-
-        tickets: [] as Array<{
-          Tickets: string
-        }>,
-
-        message: '',
-
-        raw: null as any
-      }
-
-      if (!airlineCode) {
-        issueResult.message =
-          'کد ایرلاین پرواز مشخص نیست.'
-
-        issueResults.push(issueResult)
-        continue
-      }
-
-      if (!pnr) {
-        issueResult.message =
-          'PNR پرواز مشخص نیست.'
-
-        issueResults.push(issueResult)
-        continue
-      }
-
-      try {
-        const response = await $fetch<any>(
-          'https://api.ahuan.ir/api/Nira/ETIssue',
-          {
-            method: 'GET',
-
-            query: {
-              AirLine: airlineCode,
-              PNR: pnr,
-              Email: emailAddress
-            }
-          }
-        )
-
-        /*
-         * پاسخ ممکن است Object، data یا string باشد.
-         */
-        let responseValue: any = response
-
-        if (
-          responseValue &&
-          typeof responseValue === 'object' &&
-          responseValue.data !== undefined
-        ) {
-          responseValue = responseValue.data
-        }
-
-        let parsedResponse: any = null
-
-        let validTickets: Array<{
-          Tickets: string
-        }> = []
-
-        /*
-         * یکسان‌سازی متن شماره بلیت‌ها.
-         */
-        const normalizeTickets = (
-          value: unknown
-        ): string => {
-          return String(value || '')
-            .replace(/\\r/g, ' ')
-            .replace(/\\n/g, ' ')
-            .replace(/\r/g, ' ')
-            .replace(/\n/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim()
-        }
-
-        /*
-         * استخراج شماره‌بلیت از Object.
-         */
-        const extractTickets = (
-          value: any
-        ): Array<{ Tickets: string }> => {
-          const ticketItems = Array.isArray(
-            value?.AirNRSTICKETS
-          )
-            ? value.AirNRSTICKETS
-            : []
-
-          return ticketItems
-            .map((item: any) => ({
-              Tickets: normalizeTickets(
-                item?.Tickets
-              )
-            }))
-            .filter(
-              (item: { Tickets: string }) =>
-                item.Tickets.length > 0
-            )
-        }
-
-        /*
-         * پاسخ Object.
-         */
-        if (
-          responseValue &&
-          typeof responseValue === 'object'
-        ) {
-          parsedResponse = responseValue
-
-          validTickets =
-            extractTickets(parsedResponse)
-        }
-
-        /*
-         * پاسخ string.
-         */
-        if (typeof responseValue === 'string') {
-          const rawResponse =
-            responseValue.trim()
-
-          try {
-            /*
-             * حالت JSON string معتبر.
-             */
-            parsedResponse =
-              JSON.parse(rawResponse)
-
-            validTickets =
-              extractTickets(parsedResponse)
-          } catch {
-            /*
-             * حالت JSON نامعتبر به‌علت newline واقعی
-             * داخل مقدار Tickets.
-             */
-            const ticketsMatch =
-              rawResponse.match(
-                /"Tickets"\s*:\s*"([\s\S]*?)"\s*}/i
-              )
-
-            const ticketsText =
-              normalizeTickets(
-                ticketsMatch?.[1] || ''
-              )
-
-            if (ticketsText) {
-              validTickets = [
-                {
-                  Tickets: ticketsText
-                }
-              ]
-            }
-
-            const messageMatch =
-              rawResponse.match(
-                /"Message"\s*:\s*"([\s\S]*?)"\s*}/i
-              )
-
-            parsedResponse = {
-              AirNRSTICKETS:
-                validTickets,
-
-              Message: String(
-                messageMatch?.[1] || ''
-              ).trim(),
-
-              raw:
-                rawResponse
-            }
-          }
-        }
-
-        /*
-         * تنها ملاک موفقیت وجود Tickets غیرخالی است.
-         */
-        issueResult.success =
-          validTickets.some(
-            (item) =>
-              String(
-                item?.Tickets || ''
-              ).trim().length > 0
-          )
-
-        issueResult.tickets =
-          validTickets
-
-        issueResult.message =
-          String(
-            parsedResponse?.Message ||
-            parsedResponse?.message ||
-            ''
-          ).trim()
-
-        issueResult.raw =
-          parsedResponse
-
-        issueResults.push(issueResult)
-      } catch (error: any) {
-        issueResult.success = false
-
-        issueResult.message =
-          error?.data?.message ||
-          error?.data?.title ||
-          error?.message ||
-          'خطا در ارتباط با سرویس صدور نیرا'
-
-        issueResult.raw =
-          error?.data || null
-
-        issueResults.push(issueResult)
+        raw:
+          rawResponse
       }
     }
-
-    /*
-     * ثبت نتیجه Issue داخل flightJson همان پرواز.
-     */
-    for (const flight of contract.contractFlights) {
-      const flightIssueResult =
-        issueResults.find(
-          (result) =>
-            String(result.flightId) ===
-            String(flight?.id)
-        )
-
-      if (!flightIssueResult) {
-        continue
-      }
-
-    if(!session){
-  throw new Error(
-    'اطلاعات پرداخت برای ثبت نتیجه صدور یافت نشد.'
-  )
-}
-
-const document=readFlightDocument(
-  flight,
-  session
-)
-
-document.issue={
-  provider:String(
-    flight?.flightSupplier||'NIRA'
-  ).trim().toUpperCase(),
-  status:flightIssueResult.success
-    ?'success'
-    :'failed',
-  pnr:String(
-    flightIssueResult.pnr||
-    flight?.pnr||
-    ''
-  ).trim(),
-  ticketNumbers:Array.isArray(
-    flightIssueResult.tickets
-  )
-    ?flightIssueResult.tickets
-      .map((x:any)=>
-        String(x?.Tickets||'').trim()
-      )
-      .filter(Boolean)
-    :[],
-  message:String(
-    flightIssueResult.message||''
-  ).trim(),
-  response:flightIssueResult.raw,
-  attemptedAt:new Date().toISOString()
-}
-
-writeFlightDocument(
-  flight,
-  document
-)
-    }
-
-    /*
-     * تمام پروازهای نیرا باید شماره‌بلیت داشته باشند.
-     */
-    const allFlightsIssued =
-      niraFlights.length > 0 &&
-      issueResults.length ===
-        niraFlights.length &&
-      issueResults.every(
-        (result) =>
-          result.success === true &&
-          Array.isArray(result.tickets) &&
-          result.tickets.some(
-            (ticket) =>
-              String(
-                ticket?.Tickets || ''
-              ).trim().length > 0
-          )
-      )
-
-    const finalStatus =
-      allFlightsIssued
-        ? 'confirm'
-        : 'incomplete'
-
-    /*
-     * خود contract مستقیماً تغییر داده می‌شود.
-     */
-    contract.ticketStatus =
-      finalStatus
-
-    contract.confirmStatus =
-      finalStatus
-
-    /*
-     * این فیلدها در بک‌اند Nullable<byte> هستند.
-     */
-    contract.reduceFlightLoad =
-      null
-
-    contract.reduceHotelLoad =
-      null
-
-    console.log(
-      'NIRA issue results:',
-      JSON.stringify(
-        issueResults,
-        null,
-        2
-      )
-    )
-
-    console.log(
-      'Contract before update:',
-      {
-        id:
-          contract.id,
-
-        ticketStatus:
-          contract.ticketStatus,
-
-        confirmStatus:
-          contract.confirmStatus,
-
-        reduceFlightLoad:
-          contract.reduceFlightLoad,
-
-        reduceHotelLoad:
-          contract.reduceHotelLoad,
-
-        contractFlights:
-          contract.contractFlights.map(
-            (flight: any) => ({
-              id:
-                flight?.id,
-
-              flightNumber:
-                flight?.flightNumber,
-
-              pnr:
-                flight?.pnr,
-
-              flightJson:
-                flight?.flightJson
-            })
-          )
-      }
-    )
-
-    /*
-     * خود contract مستقیماً ارسال می‌شود.
-     *
-     * ساختار ارسالی:
-     * {
-     *   id: ...,
-     *   ticketStatus: ...,
-     *   confirmStatus: ...,
-     *   contractFlights: ...
-     * }
-     *
-     * نه:
-     * {
-     *   updatedContract: { ... }
-     * }
-     */
-    
-
-    return{
-  success:allFlightsIssued,
-  ticketStatus:finalStatus,
-  confirmStatus:finalStatus,
-  issueResults,
-  contract
-}
   }
+
+  /*
+   * تنها ملاک موفقیت وجود Tickets غیرخالی است.
+   */
+  const success =
+    validTickets.some(
+      (item) =>
+        String(
+          item?.Tickets || ''
+        ).trim().length > 0
+    )
+
+  const tickets = validTickets
+
+  const message =
+    String(
+      parsedResponse?.Message ||
+      parsedResponse?.message ||
+      ''
+    ).trim()
+
+  return { status: success ? 'success' as const : 'unknown' as const, tickets, message: message || (success ? '' : 'صدور نیرا تأیید نشد؛ وضعیت PNR را بررسی کنید.'), raw: parsedResponse }
+}
+
+// پاسخ واقعی Issue سپهران: یک referenceId و یک airlinePnr برای هر مسیر.
+// API در نمونه Pair، PNR رفت و برگشت را به ترتیب در airlinePnr می‌دهد.
+// چون directionIndex در پاسخ وجود ندارد، ترتیب همین آرایه مبنای مسیر است؛
+// ترتیب flightIssuePassengers هیچ نقشی در تطبیق مسافر ندارد.
+const parseSepehranIssueResponse = (response:any,request:ManagedIssueRequest):ParsedIssueResponse => {
+  const unknown=(message:string):ParsedIssueResponse=>({status:'unknown',tickets:[],message,raw:response})
+  let value=response
+  try{
+    if(typeof value==='string')value=JSON.parse(value)
+    value=value?.data??value
+    if(typeof value==='string')value=JSON.parse(value)
+  }catch{return unknown('ساختار پاسخ صدور سپهران معتبر نیست.')}
+  if(sepehranText(value?.status).toUpperCase()!=='SUCCESS')
+    return unknown(sepehranText(value?.reserveInfos?.[0]?.error?.message)||'صدور سپهران تأیید نشد؛ وضعیت رزرو باید بررسی شود.')
+  const context=request.sepehranContext
+  const referenceId=request.referenceId
+  if(!context||!referenceId||sepehranText(value.referenceId)!==String(referenceId))
+    return unknown('referenceId پاسخ صدور سپهران با رزرو مطابقت ندارد.')
+  const infos=value.reserveInfos
+  if(!Array.isArray(infos)||infos.length!==1||
+     sepehranText(infos[0]?.providerPnr)!==String(referenceId))
+    return unknown('providerPnr پاسخ صدور سپهران معتبر نیست.')
+  const info=infos[0]
+  const error=info?.error
+  if(sepehranText(error?.code)||sepehranText(error?.message)||sepehranText(error?.duplicateReference))
+    return unknown(sepehranText(error?.message)||'پاسخ صدور سپهران دارای خطاست.')
+  const rawPnrs=Array.isArray(info.airlinePnr)?info.airlinePnr:
+    typeof info.airlinePnr==='string'?[info.airlinePnr]:[]
+  const airlinePnrs:string[]=rawPnrs.map((pnr:unknown)=>sepehranText(pnr).toUpperCase())
+  if(airlinePnrs.length!==context.directions.length||
+     airlinePnrs.some(pnr=>!/^[A-Z0-9]+$/.test(pnr)||pnr==='0')||
+     new Set(airlinePnrs).size!==airlinePnrs.length)
+    return unknown('تعداد یا مقدار PNR نهایی سپهران با مسیرهای رزرو مطابقت ندارد.')
+  const rows=value.flightIssuePassengers
+  if(!Array.isArray(rows)||rows.length!==context.passengers.length*context.directions.length)
+    return unknown('تعداد شماره‌بلیت‌های سپهران کامل نیست.')
+  const expected=new Map(context.passengers.map(p=>[p.docId,p]))
+  const passengerTickets:SepehranIssuedTicket[]=[]
+  const keys=new Set<string>()
+  const numbers=new Set<string>()
+  for(const row of rows){
+    const docId=sepehranDocId(row?.docId)
+    const person=expected.get(docId)
+    const airlinePnr=sepehranText(row?.airlinePnr).toUpperCase()
+    const directionIndex=airlinePnrs.indexOf(airlinePnr)
+    const direction=context.directions[directionIndex]
+    const ticketNumber=sepehranText(row?.ticketNumber)
+    if(!person||sepehranText(row?.docType).toUpperCase()!=='NATIONALCODE'||
+       person.passengerType!==sepehranPassengerType(row?.passengerType)||
+       !direction||!/^\d+$/.test(ticketNumber)||/^0+$/.test(ticketNumber))
+      return unknown('کد ملی، نوع مسافر، مسیر یا شماره‌بلیت پاسخ صدور سپهران معتبر نیست.')
+    const key=`${person.passengerId}:${direction}`
+    if(keys.has(key)||numbers.has(ticketNumber))
+      return unknown('شماره‌بلیت یا مسافر تکراری در پاسخ صدور سپهران وجود دارد.')
+    keys.add(key)
+    numbers.add(ticketNumber)
+    passengerTickets.push({...person,direction,airlinePnr,ticketNumber})
+  }
+  // ترتیب خروجی صرفاً برای خوانایی: رفت سپس برگشت، در هر مسیر ترتیب قرارداد.
+  passengerTickets.sort((a,b)=>context.directions.indexOf(a.direction)-context.directions.indexOf(b.direction)||
+    context.passengers.findIndex(p=>p.passengerId===a.passengerId)-context.passengers.findIndex(p=>p.passengerId===b.passengerId))
+  return {
+    status:'success',
+    tickets:passengerTickets.map(p=>({Tickets:p.ticketNumber})),
+    finalPnr:airlinePnrs[0],
+    sepehran:{referenceId,airlinePnrs,passengerTickets},
+    message:'',raw:response
+  }
+}
+
+// فقط پس از اعتبارسنجی تمام بلیت‌ها، ستون‌های مسافر و PNR پرواز را تغییر بده.
+const applySepehranIssuedTickets=(contract:any,document:FlightProcessDocument,request:ManagedIssueRequest,data:SepehranIssuedData)=>{
+  const context=buildSepehranIssueContext(contract,document,request.pnr)
+  const passengers:any[]=contract.contractPassengers
+  const updates:{passenger:any;ticket:SepehranIssuedTicket}[]=[]
+  for(const person of context.passengers){
+    const passenger=passengers.find(p=>sepehranText(p.id)===person.passengerId)
+    for(const direction of context.directions){
+      const matches=data.passengerTickets.filter(t=>t.passengerId===person.passengerId&&t.direction===direction)
+      if(matches.length!==1||matches[0]!.docId!==person.docId||
+         matches[0]!.passengerType!==person.passengerType||
+         matches[0]!.airlinePnr!==data.airlinePnrs[context.directions.indexOf(direction)])
+        throw new Error('تطبیق بلیت سپهران با مسافران قرارداد تأیید نشد.')
+      updates.push({passenger,ticket:matches[0]!})
+    }
+  }
+  if(updates.length!==data.passengerTickets.length)
+    throw new Error('تعداد بلیت‌های قابل ثبت سپهران با قرارداد مطابقت ندارد.')
+  for(const {passenger,ticket} of updates){
+    passenger[`${ticket.direction}TicketPNR`]=ticket.airlinePnr
+    passenger[`${ticket.direction}TicketNumber`]=ticket.ticketNumber
+  }
+}
+
+// بررسی پاسخ Contract/update و همچنین تشخیص صدور قبلی بعد از Refresh.
+// شماره‌بلیت‌ها باید در ستون‌های واقعی مسافر ثبت شده باشند، نه فقط در JSON.
+const hasSavedSepehranIssue=(contract:any,flight:any,document:FlightProcessDocument):boolean=>{
+  const issue=document.issue
+  const referenceId=issue.referenceId
+  const pnrs=issue.airlinePnrs
+  const rows=issue.passengerTickets
+  const passengers:any[]=Array.isArray(contract?.contractPassengers)?contract.contractPassengers:[]
+  if(!Number.isSafeInteger(referenceId)||Number(referenceId)<=0||
+     sepehranText(document.referenceId)!==String(referenceId)||
+     sepehranText(document.providerPnr)!==String(referenceId)||
+     sepehranText(issue.reservationPnr)!==String(referenceId)||
+     !Array.isArray(pnrs)||!Array.isArray(rows)||!Array.isArray(issue.ticketNumbers)||!passengers.length||
+     rows.some(t=>!t||typeof t!=='object')||
+     (contract.passengersNo!=null&&Number(contract.passengersNo)!==passengers.length)||
+     pnrs[0]!==sepehranText(flight.pnr)||
+     !Array.isArray(document.airlinePnr)||document.airlinePnr.join(',')!==pnrs.join(',')||
+     pnrs.some(pnr=>!/^[A-Z0-9]+$/.test(pnr)||pnr==='0')||
+     new Set(pnrs).size!==pnrs.length)
+    return false
+  const isPair=document.isRoundTrip===true
+  const firstDirection=rows[0]?.direction
+  const directions:SepehranIssueDirection[]=isPair?['go','ret']:
+    firstDirection==='go'||firstDirection==='ret'?[firstDirection]:[]
+  if(!directions.length||pnrs.length!==directions.length||
+     (isPair&&contract.contractFlights?.length!==1)||
+     (!isPair&&contract.contractFlights?.length===1&&firstDirection!=='go')||
+     rows.length!==passengers.length*directions.length||
+     new Set(rows.map(t=>t.ticketNumber)).size!==rows.length||
+     new Set(passengers.map(p=>sepehranText(p.id))).size!==passengers.length||
+     new Set(passengers.map(p=>sepehranDocId(p.codeMelli))).size!==passengers.length)
+    return false
+  return passengers.every(passenger=>directions.every((direction,index)=>{
+    const match=rows.filter(t=>t.passengerId===sepehranText(passenger.id)&&t.direction===direction)
+    const ticket=match[0]
+    return match.length===1&&!!ticket&&
+      /^\d{10}$/.test(ticket.docId)&&ticket.docId===sepehranDocId(passenger.codeMelli)&&
+      ticket.passengerType===sepehranPassengerType(passenger.age)&&
+      ticket.airlinePnr===pnrs[index]&&
+      ticket.airlinePnr===sepehranText(passenger[`${direction}TicketPNR`])&&
+      /^\d+$/.test(ticket.ticketNumber)&&!/^0+$/.test(ticket.ticketNumber)&&
+      ticket.ticketNumber===sepehranText(passenger[`${direction}TicketNumber`])&&
+      issue.ticketNumbers.includes(ticket.ticketNumber)
+  }))
+}
+
+// ایرتور: هر پاسخ موفق یک PNR و یک شماره‌بلیت برای هر مسافر دارد.
+// در پیشنهاد Pair، شماره‌بلیت مشترک همان مسافر در هر دو جهت ثبت می‌شود.
+type AirtourIssueDirection='go'|'ret'
+type AirtourIssuePassenger={passengerId:string;docId:string;passengerType:number}
+type AirtourIssueContext={directions:AirtourIssueDirection[];passengers:AirtourIssuePassenger[]}
+type AirtourIssuedTicket=AirtourIssuePassenger&{ticketNumber:string}
+type AirtourIssuedData={pnr:string;directions:AirtourIssueDirection[];passengerTickets:AirtourIssuedTicket[]}
+const airtourIssuePassengerType=(value:unknown):number=>{
+  const types:Record<string,number>={ADL:1,ADULT:1,CHD:2,CHILD:2,INF:3,INFANT:3,'1':1,'2':2,'3':3}
+  return types[sepehranText(value).toUpperCase()]||0
+}
+const buildAirtourIssueContext=(contract:any,document:FlightProcessDocument,pnr:string,allowExisting=false):AirtourIssueContext=>{
+  const passengers:any[]=Array.isArray(contract?.contractPassengers)?contract.contractPassengers:[]
+  const flights:any[]=Array.isArray(contract?.contractFlights)?contract.contractFlights:[]
+  const segments=Array.isArray(document.searchOffer?.flights)?document.searchOffer.flights:[]
+  const hasBothDirections=segments.some((s:any)=>String(s?.directionIndex)==='0')&&
+    segments.some((s:any)=>String(s?.directionIndex)==='1')
+  const isPair=document.isRoundTrip===true||(document.isRoundTrip==null&&hasBothDirections)
+  if(document.isRoundTrip===false&&hasBothDirections)
+    throw new Error('اطلاعات رفت‌وبرگشت ایرتور در flightJson متناقض است.')
+  if(!passengers.length||!flights.length||(isPair&&flights.length!==1)||
+     (contract.passengersNo!=null&&Number(contract.passengersNo)!==passengers.length))
+    throw new Error('تعداد مسافران یا مسیرهای رزرو ایرتور معتبر نیست.')
+  const expected:AirtourIssuePassenger[]=[]
+  let directions:AirtourIssueDirection[]=[]
+  for(const passenger of passengers){
+    const passengerId=sepehranText(passenger.id)
+    const docId=sepehranDocId(passenger.codeMelli)
+    const passengerType=airtourIssuePassengerType(passenger.age)
+    if(!/^\d+$/.test(passengerId)||Number(passengerId)<=0||!/^\d{10}$/.test(docId)||!passengerType||
+       expected.some(p=>p.passengerId===passengerId||p.docId===docId))
+      throw new Error('شناسه، کد ملی یا نوع مسافر ایرتور معتبر نیست یا تکراری است.')
+    const current=(['go','ret'] as const).filter(direction=>sepehranText(passenger[`${direction}TicketPNR`])===pnr)
+    if((isPair&&current.length!==2)||(!isPair&&current.length!==1)||
+       (!isPair&&flights.length===1&&current[0]!=='go')||
+       (directions.length&&directions.join(',')!==current.join(',')))
+      throw new Error('مسیر رزرو ایرتور با PNR مسافران قرارداد مطابقت ندارد.')
+    if(!allowExisting&&current.some(direction=>sepehranText(passenger[`${direction}TicketNumber`])))
+      throw new Error('برای یکی از مسافران ایرتور قبلاً شماره‌بلیت ثبت شده است.')
+    directions=current
+    expected.push({passengerId,docId,passengerType})
+  }
+  return {directions,passengers:expected}
+}
+const parseAirtourIssueResponse=(response:any,request:ManagedIssueRequest):ParsedIssueResponse=>{
+  const unknown=(message:string):ParsedIssueResponse=>({status:'unknown',tickets:[],message,raw:response})
+  let value=response
+  try{
+    if(typeof value==='string')value=JSON.parse(value)
+    value=value?.data??value
+    if(typeof value==='string')value=JSON.parse(value)
+  }catch{return unknown('ساختار پاسخ صدور ایرتور معتبر نیست.')}
+  // وضعیت ۱ طبق نمونه واقعی موفق است؛ صرف وجود PNR یا ticketNumber کافی نیست.
+  if(sepehranText(value?.status)!=='1')
+    return unknown(sepehranText(value?.reserveInfos?.[0]?.error?.message)||'صدور ایرتور تأیید نشد؛ وضعیت PNR را بررسی کنید.')
+  const context=request.airtourContext
+  const infos=value.reserveInfos
+  if(!context||!Array.isArray(infos)||infos.length!==1||sepehranText(infos[0]?.pnr)!==request.pnr)
+    return unknown('PNR پاسخ صدور ایرتور با رزرو قرارداد مطابقت ندارد.')
+  const error=infos[0]?.error
+  if(sepehranText(error?.code)||sepehranText(error?.message)||sepehranText(error?.duplicateReference))
+    return unknown(sepehranText(error?.message)||'پاسخ صدور ایرتور دارای خطاست.')
+  const rows=value.flightIssuePassengers
+  if(!Array.isArray(rows)||rows.length!==context.passengers.length)
+    return unknown('تعداد شماره‌بلیت‌های ایرتور با مسافران قرارداد مطابقت ندارد.')
+  const expected=new Map(context.passengers.map(p=>[p.docId,p]))
+  const mapped=new Map<string,AirtourIssuedTicket>()
+  const numbers=new Set<string>()
+  for(const row of rows){
+    const docId=sepehranDocId(row?.docId)
+    const person=expected.get(docId)
+    const ticketNumber=sepehranText(row?.ticketNumber)
+    if(!person||sepehranText(row?.docType)!=='1'||person.passengerType!==airtourIssuePassengerType(row?.passengerType)||
+       !/^\d+$/.test(ticketNumber)||/^0+$/.test(ticketNumber))
+      return unknown('کد ملی، نوع مسافر یا شماره‌بلیت در پاسخ ایرتور معتبر نیست.')
+    if(mapped.has(person.passengerId)||numbers.has(ticketNumber))
+      return unknown('مسافر یا شماره‌بلیت تکراری در پاسخ صدور ایرتور وجود دارد.')
+    mapped.set(person.passengerId,{...person,ticketNumber})
+    numbers.add(ticketNumber)
+  }
+  const passengerTickets=context.passengers.map(p=>mapped.get(p.passengerId)!)
+  return {status:'success',tickets:passengerTickets.map(p=>({Tickets:p.ticketNumber})),message:'',raw:response,
+    finalPnr:request.pnr,airtour:{pnr:request.pnr,directions:[...context.directions],passengerTickets}}
+}
+const applyAirtourIssuedTickets=(contract:any,document:FlightProcessDocument,request:ManagedIssueRequest,data:AirtourIssuedData,allowExisting=false)=>{
+  const context=buildAirtourIssueContext(contract,document,request.pnr,allowExisting)
+  if(data.pnr!==request.pnr||data.directions.join(',')!==context.directions.join(',')||
+     data.passengerTickets.length!==context.passengers.length)
+    throw new Error('ساختار بلیت‌های ایرتور با رزرو مطابقت ندارد.')
+  const updates:{passenger:any;direction:AirtourIssueDirection;ticketNumber:string}[]=[]
+  for(const person of context.passengers){
+    const passenger=contract.contractPassengers.find((p:any)=>sepehranText(p.id)===person.passengerId)
+    const matches=data.passengerTickets.filter(p=>p.passengerId===person.passengerId&&p.docId===person.docId&&p.passengerType===person.passengerType)
+    if(!passenger||matches.length!==1||!/^\d+$/.test(matches[0]!.ticketNumber)||/^0+$/.test(matches[0]!.ticketNumber))
+      throw new Error('تطبیق شماره‌بلیت ایرتور با اطلاعات مسافر ناموفق بود.')
+    for(const direction of context.directions){
+      const existing=sepehranText(passenger[`${direction}TicketNumber`])
+      if(existing&&existing!==matches[0]!.ticketNumber)
+        throw new Error('شماره‌بلیت قبلی مسافر ایرتور با نتیجه صدور مطابقت ندارد.')
+      updates.push({passenger,direction,ticketNumber:matches[0]!.ticketNumber})
+    }
+  }
+  if(new Set(data.passengerTickets.map(p=>p.ticketNumber)).size!==context.passengers.length)
+    throw new Error('شماره‌بلیت ایرتور تکراری است.')
+  // فقط بعد از اعتبارسنجی تمام مسافران تغییرات اعمال می‌شوند.
+  for(const update of updates){
+    update.passenger[`${update.direction}TicketPNR`]=request.pnr
+    update.passenger[`${update.direction}TicketNumber`]=update.ticketNumber
+  }
+}
+const hasSavedAirtourIssue=(contract:any,flight:any,document:FlightProcessDocument):boolean=>{
+  try{
+    const issue=document.issue
+    const pnr=sepehranText(flight?.pnr)
+    const data=issue.airtour
+    if(!pnr||sepehranText(issue.pnr)!==pnr||sepehranText(issue.reservationPnr)!==pnr||
+       sepehranText(document.pnr??pnr)!==pnr||!data||data.pnr!==pnr||
+       !Array.isArray(data.directions)||!Array.isArray(data.passengerTickets)||!Array.isArray(issue.ticketNumbers))return false
+    const context=buildAirtourIssueContext(contract,document,pnr,true)
+    const parsed=parseAirtourIssueResponse(issue.response,{supplier:'AIRTOUR',pnr,airlineCode:'',airtourContext:context})
+    const checked=parsed.airtour
+    if(parsed.status!=='success'||!checked||data.directions.join(',')!==context.directions.join(',')||
+       data.passengerTickets.length!==context.passengers.length||issue.ticketNumbers.length!==context.passengers.length||
+       new Set(issue.ticketNumbers).size!==context.passengers.length)return false
+    return checked.passengerTickets.every(t=>{
+      const passenger=contract.contractPassengers.find((p:any)=>sepehranText(p.id)===t.passengerId)
+      const matches=data.passengerTickets.filter(r=>r?.passengerId===t.passengerId)
+      return matches.length===1&&matches[0]!.docId===t.docId&&matches[0]!.passengerType===t.passengerType&&
+        matches[0]!.ticketNumber===t.ticketNumber&&issue.ticketNumbers.includes(t.ticketNumber)&&
+        context.directions.every(direction=>sepehranText(passenger?.[`${direction}TicketPNR`])===pnr&&
+          sepehranText(passenger?.[`${direction}TicketNumber`])===t.ticketNumber)
+    })
+  }catch{return false}
+}
+
+const issueFlightByProvider = async (flight:any, request:ManagedIssueRequest):Promise<ManagedIssueResult> => {
+  let parsed:ParsedIssueResponse
+  try{
+    if(request.supplier==='NIRA'){
+      parsed=parseNiraIssueResponse(await issueNiraFlight(request))
+    }else if(request.supplier==='SEPEHRAN'){
+      parsed=parseSepehranIssueResponse(await issueSepehranFlight(request.referenceId!),request)
+    }else{
+      parsed=parseAirtourIssueResponse(await issueAirtourFlight(request.pnr),request)
+    }
+  }catch(error:any){
+    // خطای شبکه یا پاسخ نامشخص اثبات نمی‌کند که صدور انجام نشده است.
+    parsed={
+      status:'unknown',tickets:[],
+      message:String(error?.data?.message||error?.data?.title||error?.message||'پاسخ صدور تأیید نشد.'),
+      raw:error?.data??error?.response?._data??null
+    }
+  }
+  return{
+    flightId:flight?.id??null,
+    flightNumber:String(flight?.flightNumber||'').trim(),
+    airlineCode:request.airlineCode,
+    supplier:request.supplier,
+    pnr:parsed.finalPnr||request.pnr,
+    status:parsed.status,
+    success:parsed.status==='success' && parsed.tickets.some(t=>String(t.Tickets||'').trim()),
+    tickets:parsed.tickets,
+    message:parsed.message,
+    raw:parsed.raw,
+    ...(parsed.sepehran?{sepehran:parsed.sepehran}:{}),
+    ...(parsed.airtour?{airtour:parsed.airtour}:{})
+  }
+}
+
+const readManagedIssueResult = (flight:any, session:PaymentSession, contract:any):ManagedIssueResult => {
+  const document=readFlightDocument(flight,session)
+  const issue=document.issue
+  const supplier=getIssueSupplier(flight)
+  const tickets=Array.isArray(issue.ticketNumbers)
+    ?issue.ticketNumbers.map(v=>({Tickets:String(v||'').trim()})).filter(x=>x.Tickets)
+    :[]
+  const pnr=String(issue.pnr||flight?.pnr||'').trim()
+  const success=issue.status==='success'&&issue.provider===supplier&&
+    !!pnr&&pnr===String(flight?.pnr||'').trim()&&tickets.length>0&&
+    (supplier!=='SEPEHRAN'||hasSavedSepehranIssue(contract,flight,document))&&
+    (supplier!=='AIRTOUR'||hasSavedAirtourIssue(contract,flight,document))
+  return {
+    flightId:flight?.id??null,flightNumber:String(flight?.flightNumber||'').trim(),
+    airlineCode:String(flight?.airlineIataCode||'').trim(),supplier,pnr,
+    status:issue.status==='success'&&!success?'unknown':issue.status,
+    success,tickets,message:issue.message||'',raw:issue.response
+  }
+}
+
+const managedIssueHasStarted = (contract:any,session:PaymentSession):boolean =>
+  (contract?.contractFlights||[]).some((flight:any)=>
+    isManagedIssueSupplier(getIssueSupplier(flight)) &&
+    readManagedIssueResult(flight,session,contract).status!=='pending'
+  )
+
+const setManagedContractIssueStatus = (contract:any,success:boolean)=>{
+  contract.ticketStatus=success?'confirm':'incomplete'
+  contract.confirmStatus=success?'confirm':'incomplete'
+  contract.reduceFlightLoad=null
+  contract.reduceHotelLoad=null
+}
+
+// هر نتیجه صدور باید قبل از ارسال درخواست بعدی ذخیره شود.
+const saveManagedIssueCheckpoint = async (
+  contract:any,flightId:string,expectedStatus:ManagedIssueStatus,attemptedAt:string,step:string,session:PaymentSession
+):Promise<any>=>{
+  const save=await trySaveContractStep(contract,step)
+  contractData.value=save.contract
+  if(!save.success){
+    issueReviewRequired.value=true
+    throw new Error('ثبت وضعیت صدور در قرارداد ناموفق بود؛ درخواست صدور را تکرار نکنید. '+save.error)
+  }
+  const savedFlight=(save.contract?.contractFlights||[]).find((f:any)=>String(f?.id)===flightId)
+  const savedIssue=savedFlight?readFlightDocument(savedFlight,session).issue:null
+  if(!savedIssue||savedIssue.status!==expectedStatus||savedIssue.attemptedAt!==attemptedAt||
+     (expectedStatus==='success'&&['SEPEHRAN','AIRTOUR'].includes(getIssueSupplier(savedFlight))&&
+       !readManagedIssueResult(savedFlight,session,save.contract).success)){
+    issueReviewRequired.value=true
+    throw new Error('ثبت وضعیت صدور در پاسخ قرارداد تأیید نشد؛ پیش از تکرار، وضعیت PNR را بررسی کنید.')
+  }
+  return save.contract
+}
+
+const issueFlights = async (contract:any,session:PaymentSession):Promise<ContractIssueResult>=>{
+  let working=contract
+  const flights:any[]=Array.isArray(working?.contractFlights)?working.contractFlights:[]
+  if(!Number.isSafeInteger(Number(working?.id))||Number(working.id)<=0||!flights.length||
+      Number(working.id)!==Number(session.contractId)){
+    throw new Error('شناسه یا پروازهای قرارداد برای صدور معتبر نیست.')
+  }
+  if(!flights.every(f=>isManagedIssueSupplier(getIssueSupplier(f)))){
+    throw new Error('ترکیب تأمین‌کنندگان این قرارداد برای صدور مشترک پشتیبانی نمی‌شود.')
+  }
+  const ids=flights.map(f=>String(f?.id??'').trim())
+  if(ids.some(id=>!/^\d+$/.test(id)||Number(id)<=0)||new Set(ids).size!==ids.length){
+    throw new Error('شناسه رکوردهای پرواز برای ثبت صدور معتبر نیست.')
+  }
+  const finish=(reviewMessage=''):ContractIssueResult=>{
+    const results:ManagedIssueResult[]=(working.contractFlights||[]).map((f:any)=>readManagedIssueResult(f,session,working))
+    const allIssued=results.length===ids.length&&results.every(r=>r.success===true)
+    setManagedContractIssueStatus(working,allIssued)
+    return {
+      success:allIssued,ticketStatus:working.ticketStatus,confirmStatus:working.confirmStatus,
+      issueResults:results,contract:working,requiresReview:!allIssued,
+      reviewMessage:allIssued?'':reviewMessage||'نتیجه صدور همه پروازها تأیید نشده است؛ خرید، پرداخت یا صدور را تکرار نکنید.'
+    }
+  }
+
+  // بررسی اعتبار رزرو و وضعیت صدور همه پروازها پیش از اولین درخواست.
+  // هر سه Provider بدون فلگ مجزا از مسیر مشترک صدور استفاده می‌کنند.
+  const plans=new Map<string,ManagedIssueRequest>()
+  for(const flight of flights){
+    const prior=readManagedIssueResult(flight,session,working)
+    if(prior.success)continue
+    if(prior.status!=='pending')
+      return finish('وضعیت صدور قبلی یکی از پروازها قطعی نیست؛ ابتدا PNR را بررسی کنید.')
+    try{
+      plans.set(String(flight.id),prepareManagedIssueRequest(flight,readFlightDocument(flight,session),working,session))
+    }catch(error:any){
+      return finish(String(error?.message||'اطلاعات رزرو برای صدور معتبر نیست.'))
+    }
+  }
+
+  // ترتیب همان ترتیب پروازهای قرارداد است. Pair یک رکورد و یک درخواست دارد.
+  for(const id of ids){
+    const request=plans.get(id)
+    if(!request)continue
+    let flight=(working.contractFlights||[]).find((f:any)=>String(f.id)===id)
+    if(!flight)throw new Error('رکورد پرواز بعد از ذخیره قرارداد موجود نیست.')
+    const document=readFlightDocument(flight,session)
+    if(readManagedIssueResult(flight,session,working).status!=='pending')
+      return finish('وضعیت صدور پرواز تغییر کرده است؛ درخواست مجدد ارسال نشد.')
+
+    // قبل از تماس با سرویس، وضعیت را نامشخص ثبت می‌کنیم تا refresh
+    // بین ارسال درخواست و دریافت پاسخ باعث صدور دوباره نشود.
+    const attemptedAt=new Date().toISOString()
+    document.issue={
+      provider:request.supplier,status:'unknown',pnr:request.pnr,
+      reservationPnr:request.pnr,
+      ...(request.referenceId!=null?{referenceId:request.referenceId}:{}),
+      request: request.supplier==='SEPEHRAN'
+        ?{referenceId:request.referenceId}
+        :{pnr:request.pnr,...(request.supplier==='NIRA'?{airlineCode:request.airlineCode}:{})},
+      ticketNumbers:[],message:'درخواست صدور در انتظار تأیید نتیجه است.',
+      response:null,attemptedAt
+    }
+    writeFlightDocument(flight,document)
+    setManagedContractIssueStatus(working,false)
+    working=await saveManagedIssueCheckpoint(working,id,'unknown',attemptedAt,`issue-${id}-before`,session)
+    flight=(working.contractFlights||[]).find((f:any)=>String(f.id)===id)
+
+    const result=await issueFlightByProvider(flight,request)
+    const latest=readFlightDocument(flight,session)
+    // سپهران: همه شماره‌بلیت‌ها و PNR نهایی مسیرها باید در اطلاعات
+    // مسافران ثبت شوند. در صورت عدم تطبیق، پاسخ خام را نگه می‌داریم
+    // و صدور را موفق اعلام نمی‌کنیم.
+    if(result.success&&request.supplier==='SEPEHRAN'){
+      try{
+        if(!result.sepehran)throw new Error('اطلاعات بلیت سپهران برای ثبت موجود نیست.')
+        applySepehranIssuedTickets(working,latest,request,result.sepehran)
+        // مرجع رزرو برای Issue/پیگیری حفظ می‌شود؛ PNR ایرلاین جداست.
+        latest.referenceId=result.sepehran.referenceId
+        latest.providerPnr=String(result.sepehran.referenceId)
+        latest.airlinePnr=result.sepehran.airlinePnrs
+      }catch(error:any){
+        result.success=false
+        result.status='unknown'
+        result.message=String(error?.message||'ثبت بلیت سپهران تأیید نشد.')
+      }
+    }
+    if(result.success&&request.supplier==='AIRTOUR'){
+      try{
+        if(!result.airtour)throw new Error('اطلاعات بلیت ایرتور برای ثبت موجود نیست.')
+        applyAirtourIssuedTickets(working,latest,request,result.airtour)
+      }catch(error:any){
+        result.success=false
+        result.status='unknown'
+        result.message=String(error?.message||'ثبت بلیت ایرتور تأیید نشد.')
+      }
+    }
+    const status=result.success?'success':result.status==='failed'?'failed':'unknown'
+    latest.issue={
+      ...latest.issue,provider:request.supplier,status,
+      pnr:result.success?result.pnr:request.pnr,
+      ticketNumbers:result.success?result.tickets.map(ticket=>ticket.Tickets):[],
+      message:result.message,response:result.raw,attemptedAt,
+      ...(result.success&&result.sepehran?{
+        airlinePnrs:result.sepehran.airlinePnrs,
+        passengerTickets:result.sepehran.passengerTickets
+      }:{}),
+      ...(result.success&&result.airtour?{airtour:result.airtour}:{})
+    }
+    if(result.success)flight.pnr=result.pnr
+    writeFlightDocument(flight,latest)
+    working=await saveManagedIssueCheckpoint(working,id,status,attemptedAt,`issue-${id}-result`,session)
+    // برای نامشخص بودن پاسخ، بقیه درخواست‌ها متوقف می‌شوند.
+    // نتیجه قبلاً صادرشده هرگز حذف یا لغو نمی‌شود.
+    if(!result.success)return finish(result.message||'صدور این پرواز تأیید نشد.')
+  }
+  return finish()
+}
+
+// ترمیم محدود صدور قبلی آژانسی: فقط وقتی همان پاسخ خام موفق قبلاً
+// ذخیره شده و تمام پروازهای قرارداد قابل تأییدند. عملیات مالی، SMS و Issue تکرار نمی‌شود.
+const recoverSavedAgencyAirtourIssue=async(contract:any,session:PaymentSession):Promise<any|null>=>{
+  if(session.type!=='agency')return null
+  const flights:any[]=Array.isArray(contract?.contractFlights)?contract.contractFlights:[]
+  if(!flights.some(f=>getIssueSupplier(f)==='AIRTOUR'))return null
+  const working=JSON.parse(JSON.stringify(contract))
+  let changed=false
+  for(const flight of working.contractFlights){
+    if(readManagedIssueResult(flight,session,working).success)continue
+    const document=readFlightDocument(flight,session)
+    const issue=document.issue
+    const pnr=sepehranText(flight.pnr)
+    if(getIssueSupplier(flight)!=='AIRTOUR'||issue.provider!=='AIRTOUR'||issue.status!=='unknown'||
+       !issue.response||!issue.attemptedAt||document.payment?.type!=='agency'||
+       !pnr||sepehranText(issue.reservationPnr)!==pnr||sepehranText(document.pnr??pnr)!==pnr)return null
+    try{
+      const request:ManagedIssueRequest={supplier:'AIRTOUR',pnr,airlineCode:'',
+        airtourContext:buildAirtourIssueContext(working,document,pnr,true)}
+      const parsed=parseAirtourIssueResponse(issue.response,request)
+      if(parsed.status!=='success'||!parsed.airtour)return null
+      applyAirtourIssuedTickets(working,document,request,parsed.airtour,true)
+      document.issue={...issue,status:'success',pnr,ticketNumbers:parsed.tickets.map(t=>t.Tickets),airtour:parsed.airtour,message:''}
+      writeFlightDocument(flight,document)
+      changed=true
+    }catch{return null}
+  }
+  if(!changed||!working.contractFlights.every((f:any)=>readManagedIssueResult(f,session,working).success))return null
+  setManagedContractIssueStatus(working,true)
+  const save=await trySaveContractStep(working,'airtour-issued-response-recovery')
+  if(!save.success||!save.contract?.contractFlights?.every((f:any)=>readManagedIssueResult(f,session,save.contract).success)||
+     save.contract.contractFlights.length!==flights.length||
+     save.contract.confirmStatus!=='confirm'||save.contract.ticketStatus!=='confirm'){
+    issueReviewRequired.value=true
+    throw new Error('ثبت نتیجه صدور قبلی ایرتور تأیید نشد؛ پرداخت یا صدور را تکرار نکنید.')
+  }
+  return save.contract
+}
+
+const issueContractBySupplier = async (contract: any):Promise<ContractIssueResult> => {
+  const contractId=Number(contract?.id||0)
+  const flights=Array.isArray(contract?.contractFlights)?contract.contractFlights:[]
+  if(!contractId)throw new Error('شناسه قرارداد معتبر نیست.')
+  if(!flights.length)throw new Error('پروازی در این قرارداد یافت نشد.')
+
+  const suppliers=flights.map(getIssueSupplier)
+
+  if(suppliers.some(isManagedIssueSupplier)){
+    const session=getPaymentSession()
+    if(!session)throw new Error('اطلاعات پرداخت برای صدور یافت نشد.')
+    return await issueFlights(contract,session)
+  }
+
+  const hasMahan=suppliers.includes('MAHAN')
+  const hasParto=suppliers.includes('PARTO')
 
   /*
    * صدور Parto
@@ -2569,6 +2998,7 @@ type RefundResult={
 type ProcessStatus='not-required'|'pending'|'success'|'failed'|'unknown'
 
 type FlightProcessDocument={
+  [key:string]:any
   version:1
   payment:{
     type:PaymentType
@@ -2587,6 +3017,12 @@ type FlightProcessDocument={
     message:string
     response:any
     attemptedAt:string
+    reservationPnr?:string
+    referenceId?:number
+    airlinePnrs?:string[]
+    passengerTickets?:SepehranIssuedTicket[]
+    airtour?:AirtourIssuedData
+    request?:{pnr?:string;referenceId?:number;airlineCode?:string}
   }
   refund?:{
     status:ProcessStatus
@@ -2741,7 +3177,14 @@ const updateContract = async (
     )
   }
 
-  const responseData = response?.data
+  let responseData = response?.data
+  if((contract?.contractFlights||[]).some((flight:any)=>getIssueSupplier(flight)==='AIRTOUR')){
+    const valid=(value:any)=>value&&Number(value.id)===Number(contract.id)&&
+      Array.isArray(value.contractFlights)&&Array.isArray(value.contractPassengers)
+    const candidate=responseData??response
+    responseData=valid(candidate)?candidate:await fetchContractDetails(Number(contract.id))
+    if(!valid(responseData))throw new Error('پاسخ ثبت قرارداد ایرتور قابل تأیید نیست.')
+  }
 
   if (
     responseData &&
@@ -2988,6 +3431,12 @@ const calculatePaymentSettlement=(
       }
     }
   )
+
+  // در Pair موفق یا رزرو ترکیبی کاملاً صادرشده، کل مبلغ قرارداد موفق است.
+  if(flights.every((f:any)=>isManagedIssueSupplier(getIssueSupplier(f)) &&
+    issueResults.some((r:any)=>String(r?.flightId)===String(f?.id)&&r.success===true))){
+    successfulAmount=contractTotal
+  }
 
   // GET ممکن است مبلغ رفت و برگشت را تجمیع کند؛ فقط در نیرا
   // و در صدور بخشی از مسیرها، مبلغ را از PNR و قیمت مسافر می‌خوانیم.
@@ -4183,6 +4632,7 @@ const processVerify=async()=>{
   loading.value=true
   errorMessage.value=''
   statusStep.value='PENDING'
+  issueReviewRequired.value=false
 
   try{
     const session=
@@ -4231,6 +4681,37 @@ if(session.bookingType==='bus'){
  await processBusVerify(session)
  return
 }
+    const managedIssue = hasManagedIssueFlights(contractData.value)
+    if(managedIssue){
+      const managedFlights:any[]=contractData.value.contractFlights||[]
+      if(Number(session.contractId)!==contractId||Number(contractData.value.id)!==contractId)
+        throw new Error('شناسه قرارداد با اطلاعات پرداخت مطابقت ندارد.')
+      if(!managedFlights.every(f=>isManagedIssueSupplier(getIssueSupplier(f))))
+        throw new Error('ترکیب تأمین‌کنندگان قرارداد برای صدور مشترک معتبر نیست.')
+
+      const recovered=await recoverSavedAgencyAirtourIssue(contractData.value,session)
+      if(recovered){
+        contractData.value=recovered
+        statusStep.value='SUCCESS'
+        return
+      }
+
+      // Refresh after Issue must not repeat bank Verify, Issue, deduction or SMS.
+      const previous=managedFlights.map(f=>readManagedIssueResult(f,session,contractData.value))
+      if(previous.length&&previous.every(r=>r.success)&&
+         String(contractData.value.ticketStatus||'').toLowerCase()==='confirm'&&
+         String(contractData.value.confirmStatus||'').toLowerCase()==='confirm'){
+        if(['credit','travelcard','travelcard-gateway'].includes(session.type)){
+          creditSettlementWarning.value='بلیط‌ها قبلاً صادر شده‌اند؛ اگر وضعیت تسویه مشخص نیست با پشتیبانی پیگیری کنید.'
+        }
+        statusStep.value='SUCCESS'
+        return
+      }
+      if(managedIssueHasStarted(contractData.value,session)){
+        issueReviewRequired.value=true
+        throw new Error('عملیات صدور قبلاً آغاز شده است؛ برای جلوگیری از صدور یا تسویه تکراری، وضعیت PNR و پرداخت باید بررسی شود.')
+      }
+    }
     /*
      * فقط پرداخت‌هایی که درگاه دارند
      * باید Verify شوند.
@@ -4253,6 +4734,10 @@ const verifySave=
 
 contractData.value=
   verifySave.contract
+      if(managedIssue&&!verifySave.success){
+        issueReviewRequired.value=true
+        throw new Error('پرداخت تأیید شد ولی ثبت آن در قرارداد موفق نبود؛ هیچ درخواست صدوری ارسال نشد.')
+      }
     }
 
     /*
@@ -4275,6 +4760,24 @@ const issueSave=
 
 contractData.value=
   issueSave.contract
+    const managedTicketSaveMismatch=managedIssue&&issueResult.success&&
+      (issueResult.contract?.contractFlights||[]).some((flight:any)=>{
+        if(!['SEPEHRAN','AIRTOUR'].includes(getIssueSupplier(flight)))return false
+        const saved=(contractData.value?.contractFlights||[]).find((f:any)=>String(f.id)===String(flight.id))
+        return !saved||!readManagedIssueResult(saved,session,contractData.value).success
+      })
+    const airtourStatusMismatch=managedIssue&&issueResult.success&&
+      (issueResult.contract?.contractFlights||[]).some((f:any)=>getIssueSupplier(f)==='AIRTOUR')&&
+      (contractData.value?.ticketStatus!=='confirm'||contractData.value?.confirmStatus!=='confirm')
+    if(managedIssue&&(!issueSave.success||issueResult.requiresReview||managedTicketSaveMismatch||airtourStatusMismatch)){
+      issueReviewRequired.value=true
+      statusStep.value='ISSUE_FAILED'
+      // تا وضعیت همه مسیرها قطعی نشود، Refund، کسر اعتبار/سفرکارت
+      // و پیامک خودکار انجام نمی‌شوند. اطلاعات صدور و پرداخت حفظ شده‌اند.
+      throw new Error(!issueSave.success||managedTicketSaveMismatch||airtourStatusMismatch
+        ?'نتیجه صدور دریافت شد اما ذخیره قرارداد تأیید نشد؛ خرید، پرداخت یا صدور را تکرار نکنید.'
+        :issueResult.reviewMessage||'نتیجه صدور همه پروازها تأیید نشده است.')
+    }
     const issueResults=
       Array.isArray(
         issueResult?.issueResults
@@ -4462,7 +4965,15 @@ const finalSave=
 contractData.value=
   finalSave.contract
 
-if(!finalSave.success){
+const airtourFinalMismatch=managedIssue&&issueResult.success&&
+  (issueResult.contract?.contractFlights||[]).some((flight:any)=>{
+    if(getIssueSupplier(flight)!=='AIRTOUR')return false
+    const saved=(contractData.value?.contractFlights||[]).find((f:any)=>String(f.id)===String(flight.id))
+    return !saved||!readManagedIssueResult(saved,session,contractData.value).success||
+      contractData.value?.ticketStatus!=='confirm'||contractData.value?.confirmStatus!=='confirm'
+  })
+if(!finalSave.success||airtourFinalMismatch){
+  if(airtourFinalMismatch)issueReviewRequired.value=true
   statusStep.value='ISSUE_FAILED'
 
   throw new Error(

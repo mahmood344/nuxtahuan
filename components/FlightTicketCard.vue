@@ -759,7 +759,7 @@
 
           dir="rtl"
 
-          class="text-small"
+          :class="isSepehran || isAirtour ? 'text-normal font-bold' : 'text-small'"
 
         >
 
@@ -1586,8 +1586,8 @@
 
               </template>
 
-<!-- SEPEHRAN -->
-<template v-else-if="isSepehran">
+<!-- SEPEHRAN / AIRTOUR -->
+<template v-else-if="isSepehran || isAirtour">
 
   <div
     v-if="loadingFare"
@@ -1597,12 +1597,12 @@
   </div>
 
   <div
-    v-else-if="sepehranRefundGroups.length"
+    v-else-if="displayedRefundGroups.length"
     class="space-y-5"
   >
 
     <section
-      v-for="group in sepehranRefundGroups"
+      v-for="group in displayedRefundGroups"
       :key="group.refNumber"
       class="overflow-hidden rounded-xl border border-gray-200 bg-white"
     >
@@ -1648,7 +1648,7 @@
           </span>
 
           <span class="text-small font-medium text-gray-700">
-            {{ translateSepehranRule(rule.title) }}
+            {{ isAirtour ? rule.title : translateSepehranRule(rule.title) }}
           </span>
 
         </div>
@@ -2350,6 +2350,42 @@
 
 
                 <!-- ========================= -->
+                <!-- بار مجاز ایرتور و سپهران، مستقیماً از Search -->
+                <details
+                  v-if="isAirtour || isSepehran"
+                  class="group mb-5 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm"
+                >
+                  <summary
+                    class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] [&::-webkit-details-marker]:hidden"
+                  >
+                    <div class="flex items-center gap-2">
+                      <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-[var(--color-primary-dark)]">
+                        <i class="bi bi-suitcase-lg" aria-hidden="true"></i>
+                      </span>
+                      <span class="text-small font-black text-gray-800">بار مجاز</span>
+                    </div>
+                    <i class="bi bi-chevron-down text-gray-500 transition-transform duration-200 group-open:rotate-180" aria-hidden="true"></i>
+                  </summary>
+                  <div class="border-t border-gray-100">
+                    <div
+                      v-for="group in displayedBaggageGroups"
+                      :key="group.direction"
+                      class="border-b border-gray-100 p-4 last:border-b-0"
+                    >
+                      <p class="mb-2 text-small font-bold text-gray-700">{{ group.label }}</p>
+                      <div
+                        v-for="(item, index) in group.items"
+                        :key="index"
+                        class="flex items-center justify-between gap-2 py-1 text-small text-gray-600"
+                      >
+                        <span>{{ getBaggagePassengerLabel(item.passengerType) }}</span>
+                        <span>{{ item.quantity }} {{ item.unit === 'KG' ? 'کیلوگرم' : item.unit }}</span>
+                      </div>
+                      <p v-if="!group.items.length" class="text-small text-gray-500">اطلاعات بار مجاز اعلام نشده است.</p>
+                    </div>
+                  </div>
+                </details>
+
                 <!-- Segment Cards -->
                 <!-- ========================= -->
                 <div class="space-y-4">
@@ -2892,6 +2928,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 
 import { useFlightStore } from '~/stores/flights'
+import { buildAirtourSearchPricing, getAirtourCabin } from '~/services/providers/airtour.js'
 
 import{
 
@@ -2965,6 +3002,7 @@ const partoRulesError=ref('')
 
 const partoRulesLoaded=ref(false)
 
+const isAirtour = computed(() => String(props.flight.provider || '').toUpperCase() === 'AIRTOUR')
 const isNira = computed(() => String(props.flight.provider || '').toUpperCase() === 'NIRA')
 const isSepehran = computed(() =>
   String(props.flight.provider || '')
@@ -3006,6 +3044,22 @@ const passengerCounts = computed(() => {
 
   }
 
+})
+
+// AirTour prices and rules come from Search, not a separate Fare.
+const airtourPricing = computed(() => {
+  if (!isAirtour.value) return { pricing: null, error: '' }
+  try {
+    return {
+      pricing: buildAirtourSearchPricing(props.flight, passengerCounts.value),
+      error: ''
+    }
+  } catch (error) {
+    return {
+      pricing: null,
+      error: error?.message || 'اطلاعات نرخ ایرتور معتبر نیست'
+    }
+  }
 })
 
 const partoPassengerPrices=computed(()=>{
@@ -3853,6 +3907,7 @@ const toggleTab = async tabName => {
   }
 
   activeTab.value = tabName
+  if (isAirtour.value) return
 
   /*
    * PARTO Stop Airports
@@ -4193,6 +4248,9 @@ const niraPassengerPrices = computed(() => {
 
 
 const panelPassengerPrices=computed(()=>{
+  if (isAirtour.value) {
+    return airtourPricing.value.pricing?.passengerPrices || []
+  }
   if (isSepehran.value) {
     const fare = sepehranFare.value
 
@@ -4352,6 +4410,7 @@ const panelPassengerPrices=computed(()=>{
 
 
 const cardPrice=computed(()=>{
+  if (isAirtour.value) return Number(props.flight.displayPrice ?? props.flight.priceFrom ?? 0)
 
   if(isNira.value){
 
@@ -4430,6 +4489,7 @@ const cardPrice=computed(()=>{
 
 
 const panelTotalPrice = computed(() => {
+  if (isAirtour.value) return airtourPricing.value.pricing?.totalPrice ?? 0
 
   if (
     isSepehran.value &&
@@ -4482,6 +4542,108 @@ const sepehranRefundGroups = computed(() => {
     }
   })
 })
+const airtourRefundGroups = computed(() => {
+  if (!isAirtour.value) return []
+  const flight = props.flight
+  const groups = [{
+    refNumber: 'airtour-outbound',
+    directionLabel: flight.isRoundTrip ? 'پرواز رفت' : 'قوانین پرواز',
+    origin: flight.origin,
+    destination: flight.destination,
+    rules: Array.isArray(flight.refundPolicies) ? flight.refundPolicies : []
+  }]
+  if (flight.isRoundTrip) {
+    groups.push({
+      refNumber: 'airtour-return',
+      directionLabel: 'پرواز برگشت',
+      origin: flight.returnOrigin,
+      destination: flight.returnDestination,
+      rules: Array.isArray(flight.returnRefundPolicies) ? flight.returnRefundPolicies : []
+    })
+  }
+  return groups.filter(group => group.rules.length)
+})
+const displayedRefundGroups = computed(() =>
+  isAirtour.value ? airtourRefundGroups.value : sepehranRefundGroups.value
+)
+const airtourBaggageGroups = computed(() => {
+  if (!isAirtour.value) return []
+  const flight = props.flight
+  const groups = [{
+    direction: 'outbound',
+    label: flight.isRoundTrip ? 'پرواز رفت' : 'بار مجاز پرواز',
+    items: Array.isArray(flight.baggages) ? flight.baggages : []
+  }]
+  if (flight.isRoundTrip) groups.push({
+    direction: 'return',
+    label: 'پرواز برگشت',
+    items: Array.isArray(flight.returnBaggages) ? flight.returnBaggages : []
+  })
+  return groups
+})
+
+
+function normalizeSepehranBaggages(items) {
+  if (!Array.isArray(items)) return []
+
+  return items
+    .filter(item => item && item.weight != null && item.weight !== '' &&
+      Number.isFinite(Number(item.weight)) && Number(item.weight) >= 0)
+    .map(item => ({
+      passengerType: item.passengerType,
+      quantity: item.weight,
+      unit: String(item.type || '').trim().toUpperCase()
+    }))
+}
+
+function getBaggagePassengerLabel(passengerType) {
+  if (isSepehran.value) {
+    // null means the provider has not distinguished a passenger category.
+    const normalized = String(passengerType ?? '').trim().toUpperCase()
+    if (normalized === 'ADULT' || normalized === 'ADL') return 'بزرگسال'
+    if (normalized === 'CHILD' || normalized === 'CHD') return 'کودک'
+    if (normalized === 'INFANT' || normalized === 'INF') return 'نوزاد'
+  }
+
+  return mapMahanPassengerLabel(passengerType)
+}
+
+const sepehranBaggageGroups = computed(() => {
+  if (!isSepehran.value) return []
+
+  const flight = props.flight
+  const outboundOffer = flight.meta?.outboundOffer || flight.meta?.raw
+  const outboundSegment = outboundOffer?.flightItinerary?.[0]?.flightSegments?.[0]
+  const outboundItems = Array.isArray(flight.baggages) && flight.baggages.length
+    ? flight.baggages
+    : outboundSegment?.baggages
+
+  const groups = [{
+    direction: 'outbound',
+    label: flight.isRoundTrip ? 'پرواز رفت' : 'بار مجاز پرواز',
+    items: normalizeSepehranBaggages(outboundItems)
+  }]
+
+  if (flight.isRoundTrip) {
+    const returnSegment = flight.meta?.returnOffer?.flightItinerary?.[0]?.flightSegments?.[0]
+    const returnItems = Array.isArray(flight.returnBaggages) && flight.returnBaggages.length
+      ? flight.returnBaggages
+      : returnSegment?.baggages
+
+    groups.push({
+      direction: 'return',
+      label: 'پرواز برگشت',
+      items: normalizeSepehranBaggages(returnItems)
+    })
+  }
+
+  return groups
+})
+
+const displayedBaggageGroups = computed(() =>
+  isAirtour.value ? airtourBaggageGroups.value : sepehranBaggageGroups.value
+)
+
 const refundPolicies = computed(() => {
 
   /*
@@ -4677,6 +4839,12 @@ const segments=computed(()=>{
       null,
 
     capacity:props.flight.capacity,
+    ...(isAirtour.value ? {
+      cabinLabel: props.flight.cabinLabel,
+      cabinType: props.flight.cabinType,
+      cabinClassCode: props.flight.cabinClassCode,
+      durationText: props.flight.journeyDuration || null
+    } : {}),
 
     direction:'outbound'
 
@@ -4745,8 +4913,13 @@ const segments=computed(()=>{
       null,
 
     capacity:
-
       props.flight.returnCapacity,
+    ...(isAirtour.value ? {
+      cabinLabel: props.flight.returnCabinLabel,
+      cabinType: props.flight.returnCabinType,
+      cabinClassCode: props.flight.returnCabinClassCode,
+      durationText: props.flight.returnJourneyDuration || null
+    } : {}),
 
     direction:'return'
 
@@ -5090,7 +5263,7 @@ const isSoldOut = computed(() => {
 
 const cardDisabled = computed(() => {
 
-  return Boolean(props.flight.disabled || isCanceled.value || isSoldOut.value)
+  return Boolean(props.flight.disabled || isCanceled.value || isSoldOut.value || (isAirtour.value && airtourPricing.value.error))
 
 })
 
@@ -5102,6 +5275,7 @@ const statusMessage = computed(() => {
 
   if (isSoldOut.value) return 'تکمیل ظرفیت'
 
+  if (isAirtour.value && airtourPricing.value.error) return airtourPricing.value.error
   if (props.flight.statusMessage) return props.flight.statusMessage
 
   return cardDisabled.value ? 'غیرقابل خرید' : 'قابل خرید'
@@ -5179,6 +5353,10 @@ const partoCabinCodeLabels={
 
 
 function getSegmentCabinLabel(segment){
+  if (isAirtour.value) {
+    return segment?.cabinLabel ||
+      getAirtourCabin(segment?.cabinClassCode, segment?.cabinType).cabinLabel
+  }
 if (isNira.value) {
   return (
     segment?.cabinLabel ||
@@ -5365,6 +5543,15 @@ function getCabinClassLabel({
 }
 
 const cabinLabel = computed(() => {
+  if (isAirtour.value) {
+    const outbound = props.flight.cabinLabel ||
+      getAirtourCabin(props.flight.cabinClassCode, props.flight.cabinType).cabinLabel
+    const inbound = props.flight.returnCabinLabel ||
+      getAirtourCabin(props.flight.returnCabinClassCode, props.flight.returnCabinType).cabinLabel
+    return props.flight.isRoundTrip && inbound !== outbound
+      ? `${outbound} / ${inbound}`
+      : outbound
+  }
   if (isNira.value) {
     return props.flight.cabinLabel || 'نامشخص'
   }

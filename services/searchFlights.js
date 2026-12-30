@@ -2,6 +2,13 @@ import { useFlightStore } from '../stores/flights.js'
 import { searchNiraFlightForAirline } from './providers/nira.js'
 import { searchParoFlights } from './providers/paro.js'
 import { searchSepehranFlights } from './providers/sepehran.js'
+import { searchAirtourFlights } from './providers/airtour.js'
+
+// فلگ مستقل جستجوی تامین‌کنندگان داخلی
+const SEARCH_PROVIDER_ENABLED = {
+  SEPEHRAN: true,
+  AIRTOUR: true
+}
 // import {
 //   buildMahanAvailabilityPayload,
 //   searchMahanAvailability,
@@ -321,7 +328,7 @@ export async function searchAllProviders(searchParams){
   |--------------------------------------------------------------------------
   | DOMESTIC
   |--------------------------------------------------------------------------
-  | فقط NIRA + SEPEHRAN
+  | NIRA + SEPEHRAN + AIRTOUR (طبق فلگ‌ها)
   |--------------------------------------------------------------------------
   */
 
@@ -390,31 +397,55 @@ export async function searchAllProviders(searchParams){
 |--------------------------------------------------------------------------
 */
 
-const sepehranTask = (async () => {
-  try {
-    const flights = await withTimeout(
-      searchSepehranFlights(currentSearchParams),
-      15000
-    )
+if (SEARCH_PROVIDER_ENABLED.SEPEHRAN) {
+  const sepehranTask = (async () => {
+    try {
+      const flights = await withTimeout(
+        searchSepehranFlights(currentSearchParams),
+        15000
+      )
 
-    appendFlights(
-      flights,
-      'SEPEHRAN'
-    )
+      appendFlights(flights, 'SEPEHRAN')
+    } catch (error) {
+      if (!isCurrentSearch()) return
 
-  } catch (error) {
-    if (!isCurrentSearch()) {
-      return
+      console.error(
+        `خطای سپهران برای تاریخ ${date}:`,
+        error
+      )
     }
+  })()
 
-    console.error(
-      `خطای سپهران برای تاریخ ${date}:`,
-      error
-    )
-  }
-})()
+  providerTasks.push(sepehranTask)
+}
 
-providerTasks.push(sepehranTask)
+/*
+|--------------------------------------------------------------------------
+| AIRTOUR
+|--------------------------------------------------------------------------
+*/
+
+if (SEARCH_PROVIDER_ENABLED.AIRTOUR) {
+  const airtourTask = (async () => {
+    try {
+      const flights = await withTimeout(
+        searchAirtourFlights(currentSearchParams),
+        30000
+      )
+
+      appendFlights(flights, 'AIRTOUR')
+    } catch (error) {
+      if (!isCurrentSearch()) return
+
+      console.error(
+        `خطای ایرتور برای تاریخ ${date}:`,
+        error
+      )
+    }
+  })()
+
+  providerTasks.push(airtourTask)
+}
   /*
   |--------------------------------------------------------------------------
   | MAHAN
@@ -427,8 +458,8 @@ providerTasks.push(sepehranTask)
   //     )
 
   //     const mahanCred={
-  //       userName:'APIAHOVAN',
-  //       password:'AHVN@3298',
+  //       userName:'<CONFIGURED_USERNAME>',
+  //       password:'<CONFIGURED_PASSWORD>',
 
   //       baseUrl:
   //         'https://reservations.mahanair.co.ir/webservices/services/AAResWebServices',

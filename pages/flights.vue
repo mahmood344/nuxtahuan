@@ -540,6 +540,11 @@ import{
   bookParoFlight
 }from'~/services/providers/paro'
 import { reserveSepehranFlight } from '~/services/providers/sepehran.js'
+import {
+  getAirtourCabin,
+  buildAirtourReservePayload,
+  reserveAirtourFlight
+} from '~/services/providers/airtour.js'
 moment.loadPersian({ usePersianDigits: false, dialect: 'persian-modern' })
 
 const route = useRoute()
@@ -560,9 +565,12 @@ function handleWindowScroll() {
 // console.log(flightStore.finalBookingPrice, 'flightStore.finalBookingPrice')
 const toast=useToast()
 
-// حالت تست: فقط در محیط توسعه Nuxt فعال است.
-const DEBUG_STOP_BEFORE_PAYMENT = true
+// رزرو سپهران و ایرتور در محیط توسعه فعال است.
+// فقط این فلگ توقف مسیر پرداخت و Verify را کنترل می‌کند.
+const DEBUG_STOP_BEFORE_PAYMENT = false
 const debugPaymentEnabled = import.meta.dev && DEBUG_STOP_BEFORE_PAYMENT
+const isProviderReservationTestEnabled = supplier =>
+  import.meta.dev && ['SEPEHRAN', 'AIRTOUR'].includes(supplier)
 const debugReservationAttempts = new Set()
 
 const selectedDate = ref('')
@@ -921,6 +929,14 @@ function getFlightCabinTypesForFilter(flight) {
     if (cabin) return [cabin]
     const cabinCode = normalizeCabinCode(flight?.cabinClassCode)
     return codeMap[cabinCode] ? [codeMap[cabinCode]] : []
+  }
+
+  if (provider === 'AIRTOUR') {
+    const outbound = getAirtourCabin(flight?.cabinClassCode, flight?.cabinType)
+    const inbound = flight?.isRoundTrip
+      ? getAirtourCabin(flight?.returnCabinClassCode, flight?.returnCabinType)
+      : null
+    return [...new Set([byName(outbound.cabinTypeName), byName(inbound?.cabinTypeName)].filter(Boolean))]
   }
 
   if (provider === 'PARTO') {
@@ -1808,7 +1824,7 @@ function mapPassengersToPayload(
   }
 
   const isCombinedRoundTrip =
-    departureFlight.provider === 'PARTO' &&
+    ['PARTO', 'AIRTOUR'].includes(getFlightSupplier(departureFlight)) &&
     departureFlight.isRoundTrip === true &&
     !returnFlight
 
@@ -2348,6 +2364,164 @@ function buildSepehranFlightJson(flight) {
   })
 }
 
+// نیرا: قوانین همان Fare نهایی که قبل از Contract/add دریافت شده است.
+function readNiraFlightJson(value) {
+  if (value == null || value === '') return {}
+  const data = typeof value === 'string' ? JSON.parse(value) : value
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('اطلاعات flightJson پرواز نیرا معتبر نیست')
+  }
+  return data
+}
+
+function buildNiraRefundRules(flight, fare) {
+  // مطابق FlightTicketCard: ساختار خام CRCNRules حفظ می‌شود و
+  // برای استفاده آسان، هر قانون به title/penalty/type تفکیک می‌شود.
+  // درصد و نوع جریمه را از خود وب‌سرویس می‌گیریم، نه مقادیر فرضی.
+  let rules = []
+  if (fare?.CRCNRules) {
+    rules = String(fare.CRCNRules)
+      .split('/')
+      .map(item => item.trim())
+      .filter(Boolean)
+      .map(item => {
+        const parts = item.split(',')
+        return {
+          title: String(parts[0] || '').trim(),
+          penalty: String(parts[1] || '').trim(),
+          type: String(parts[2] || '').trim()
+        }
+      })
+      .filter(item => item.title)
+  } else {
+    const fallback = flight?.meta?.raw?.refundPolicyDetails ||
+      flight?.refundPolicyDetails || []
+    rules = Array.isArray(fallback) ? fallback : []
+  }
+
+  // مانند سپهران، قوانین هر مسیر در گروه جداگانه آن مسیر قرار می‌گیرند.
+  return rules.length ? [{
+    refNumber: flight?.id ?? null,
+    origin: flight?.origin || '',
+    destination: flight?.destination || '',
+    rules
+  }] : []
+}
+
+function buildNiraFlightJson(flight) {
+  const pricing = (flightStore.selectedFlightsFinalPricing || []).find(
+    item => String(item?.flightId) === String(flight?.id)
+  )
+  const fare = pricing?.fare ?? null
+  const { flightJson, ...flightData } = flight
+
+  return JSON.stringify({
+    ...readNiraFlightJson(flightJson),
+    ...flightData,
+    pricingSource: 'fare',
+    fare,
+    refundRules: buildNiraRefundRules(flight, fare),
+    finalPricing: pricing ? {
+      passengerPrices: pricing.passengerPrices,
+      totalPrice: pricing.totalPrice,
+      currency: pricing.currency
+    } : null
+  })
+}
+
+function buildNiraReservedFlightJson(flight, addedFlight, savedFlight, reserve) {
+  // اطلاعات ثبت‌شده در Add باید حتی در صورت نبود flightJson در پاسخ API حفظ شود.
+  // اطلاعات اضافیِ ذخیره‌شده توسط API نیز حذف نمی‌شوند.
+  const snapshot = {
+    ...readNiraFlightJson(savedFlight?.flightJson),
+    ...readNiraFlightJson(addedFlight?.flightJson)
+  }
+
+  let base = snapshot
+  if (!snapshot.fare || !Array.isArray(snapshot.refundRules) || !snapshot.finalPricing) {
+    const fallback = readNiraFlightJson(buildNiraFlightJson(flight))
+    const fare = snapshot.fare ?? fallback.fare
+    base = {
+      ...fallback,
+      ...snapshot,
+      fare,
+      refundRules: Array.isArray(snapshot.refundRules)
+        ? snapshot.refundRules
+        : buildNiraRefundRules(flight, fare),
+      finalPricing: snapshot.finalPricing ?? fallback.finalPricing
+    }
+  }
+
+  return JSON.stringify({
+    ...base,
+    pnr: reserve?.pnr || base.pnr || ''
+  })
+}
+
+// AirTour یک پیشنهاد کامل Search برای رفت‌وبرگشت دارد؛
+// بدون نرخ تفکیکی مسیرها، به‌صورت یک رکورد با اطلاعات هر دو جهت ثبت می‌شود.
+function buildAirtourFlightJson(flight) {
+  const pricing = (flightStore.selectedFlightsFinalPricing || []).find(
+    item => String(item?.flightId) === String(flight?.id)
+  )
+  const searchOffer = flight?.meta?.raw
+  if (!searchOffer || !pricing || pricing.provider !== 'AIRTOUR') {
+    throw new Error('اطلاعات قیمت جستجوی ایرتور برای ثبت قرارداد موجود نیست')
+  }
+
+  const { flightJson, ...flightData } = flight
+  return JSON.stringify({
+    ...flightData,
+    pricingSource: 'search',
+    searchOffer,
+    finalPricing: {
+      passengerPrices: pricing.passengerPrices,
+      totalPrice: pricing.totalPrice,
+      currency: pricing.currency
+    }
+  })
+}
+
+function readAirtourFlightJson(value) {
+  if (value == null || value === '') return {}
+  const data = typeof value === 'string' ? JSON.parse(value) : value
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('اطلاعات flightJson پرواز ایرتور معتبر نیست')
+  }
+  return data
+}
+
+function buildAirtourReservedFlightJson(flight, addedFlight, savedFlight, reserve) {
+  if (reserve?.supplier !== 'AIRTOUR' || !reserve?.pnr || reserve?.status !== 3) {
+    throw new Error('رزرو تأییدشده ایرتور برای ثبت قرارداد موجود نیست')
+  }
+
+  const snapshot = {
+    ...readAirtourFlightJson(addedFlight?.flightJson),
+    ...readAirtourFlightJson(savedFlight?.flightJson)
+  }
+
+  // قیمت و اطلاعات کامل Search و قوانین کنسلی از Contract/add حفظ می‌شوند.
+  let base = snapshot
+  if (!snapshot.searchOffer || !snapshot.finalPricing) {
+    const fallback = readAirtourFlightJson(buildAirtourFlightJson(flight))
+    base = {
+      ...fallback,
+      ...snapshot,
+      searchOffer: snapshot.searchOffer || fallback.searchOffer,
+      finalPricing: snapshot.finalPricing || fallback.finalPricing
+    }
+  }
+
+  return JSON.stringify({
+    ...base,
+    pnr: reserve.pnr,
+    reserveStatus: reserve.status,
+    reserveWarnings: reserve.warnings,
+    reserveResponse: reserve.reserveResponse
+  })
+}
+
 // نگاشت داده‌های پروازهای انتخابی استور به ساختار جدول پروازهای API
 function mapFlightsToPayload(
   selectedFlights
@@ -2374,8 +2548,14 @@ function mapFlightsToPayload(
       return{
         contractId:0,
         ...getContractFlightCities(f),
+        ...(getFlightSupplier(f) === 'NIRA'
+          ? { flightJson: buildNiraFlightJson(f) }
+          : {}),
         ...(getFlightSupplier(f) === 'SEPEHRAN'
           ? { flightJson: buildSepehranFlightJson(f) }
+          : {}),
+        ...(getFlightSupplier(f) === 'AIRTOUR'
+          ? { flightJson: buildAirtourFlightJson(f) }
           : {}),
 
         origin:
@@ -2519,7 +2699,9 @@ async function onContinueShopping(){
       
 
 toast.error(
-  'دریافت اطلاعات بلیت ناموفق بود'
+  (flightStore.selectedFlights || []).some(flight => getFlightSupplier(flight) === 'AIRTOUR')
+    ? (error?.message || 'دریافت اطلاعات بلیت ایرتور ناموفق بود')
+    : 'دریافت اطلاعات بلیت ناموفق بود'
 )
 
       return
@@ -4200,6 +4382,117 @@ async function reservePartoFlight(
     )
   }
 }
+// TODO: استعلام اعتبار واقعی ایرتور پس از دریافت API Credit.
+async function checkAirtourCredit(selectedFlights) {
+  return true
+}
+
+// Enumهای تأییدشده AirTour.Core.Enums.
+const AIRTOUR_RESERVE_ENUMS = {
+  passengerType: { ADL: 1, CHD: 2, INF: 3 },
+  docType: { NationalCode: 1, PassportNumber: 2 },
+  gender: { Male: 1, Female: 2 }
+}
+
+// تاریخ تولد/انقضای پاسپورت فقط تاریخ تقویمی است.
+// نیمه‌شب UTC ساخته می‌شود تا تاریخ به روز قبل تبدیل نشود.
+function toAirtourIsoDate(value) {
+  if (!value) return null
+
+  let year, month, day, calendar
+  if (typeof value === 'object') {
+    year = normalizeDigits(value.year)
+    month = normalizeDigits(value.month)
+    day = normalizeDigits(value.day)
+    calendar = String(value.calendar || '').trim().toLowerCase()
+  } else {
+    const match = normalizeDigits(value).trim().match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[T ].*)?$/)
+    if (!match) return null
+    ;[, year, month, day] = match
+  }
+
+  if (![year, month, day].every(part => /^\d+$/.test(String(part ?? '')))) return null
+  let y = Number(year), m = Number(month), d = Number(day)
+
+  const jalali = calendar === 'jalali' || calendar === 'persian' ||
+    (!calendar && y < 1700)
+  if (jalali) {
+    if (!jalaali.isValidJalaaliDate(y, m, d)) return null
+    const converted = toGregorian(y, m, d)
+    ;({ gy: y, gm: m, gd: d } = converted)
+  }
+
+  if (y < 1000 || y > 9999 || m < 1 || m > 12 || d < 1 || d > 31) return null
+  const date = new Date(Date.UTC(y, m - 1, d))
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) {
+    return null
+  }
+  return date.toISOString()
+}
+
+function mapPassengerToAirtour(passenger, contactInfo) {
+  const type = String(passenger?.type || '').trim().toUpperCase()
+  const passengerType = AIRTOUR_RESERVE_ENUMS.passengerType[type]
+  if (!passengerType) {
+    throw new Error('نوع مسافر برای رزرو ایرتور مشخص نیست')
+  }
+
+  const genderValue = passenger?.gender
+  const genderText = String(genderValue ?? '').trim().toLowerCase()
+  const gender = genderValue === true || ['male', 'm', '1'].includes(genderText)
+    ? AIRTOUR_RESERVE_ENUMS.gender.Male
+    : genderValue === false || ['female', 'f', '2'].includes(genderText)
+      ? AIRTOUR_RESERVE_ENUMS.gender.Female
+      : null
+  if (!gender) {
+    throw new Error('جنسیت مسافر برای رزرو ایرتور مشخص نیست')
+  }
+
+  const nationality = String(
+    passenger?.nationality === 'IR' ? 'IR' : passenger?.countryCode || passenger?.nationality || ''
+  ).trim().toUpperCase()
+  const nationalCode = normalizeDigits(passenger?.nationalCode || '').trim()
+  // در رزرو فعلی ایرتور docId فقط کد ملی است؛ پاسپورت جایگزین آن نمی‌شود.
+  if (nationality !== 'IR' || !/^\d{10}$/.test(nationalCode)) {
+    throw new Error('رزرو فعلی ایرتور نیاز به کد ملی ۱۰ رقمی مسافر ایرانی دارد')
+  }
+  const docId = nationalCode
+  const docType = AIRTOUR_RESERVE_ENUMS.docType.NationalCode
+
+  const birthDate = toAirtourIsoDate(
+    passenger?.birthDateGregorian || passenger?.birthDateIso || passenger?.birthDate
+  )
+  const passportExpireDate = null
+
+  const firstName = String(passenger?.firstNameEn || passenger?.englishName || passenger?.firstName || '').trim()
+  const lastName = String(passenger?.lastNameEn || passenger?.englishFamily || passenger?.lastName || '').trim()
+  if (!firstName || !lastName || !birthDate) {
+    throw new Error('نام، نام خانوادگی یا تاریخ تولد مسافر برای رزرو ایرتور ناقص است')
+  }
+
+  const phoneNumber = normalizeDigits(contactInfo?.mobile || '').trim()
+  const email = String(contactInfo?.email || '').trim()
+  if (!/^09\d{9}$/.test(phoneNumber) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error('شماره موبایل یا ایمیل دریافت‌کننده بلیط ایرتور معتبر نیست')
+  }
+
+  return {
+    firstName,
+    persianFirstName: String(passenger?.firstNameFa || passenger?.persianName || '').trim(),
+    lastName,
+    persianLastName: String(passenger?.lastNameFa || passenger?.persianFamily || '').trim(),
+    docId,
+    docType,
+    birthDate,
+    passengerType,
+    passportExpireDate,
+    phoneNumber,
+    email,
+    gender,
+    passportIssueCountry: ''
+  }
+}
+
 async function checkSepehranCredit(selectedFlights) {
   // TODO: دریافت اعتبار واقعی سپهران
   return true
@@ -4428,6 +4721,87 @@ function parseSepehranReservation(response, flight) {
   }
 }
 
+// فقط دو پیشنهاد مستقل و تک‌مسیره از نیرا و ایرتور قابل ترکیب هستند.
+function isNiraAirtourMixedRoundTrip(flights) {
+  return Array.isArray(flights) &&
+    flights.length === 2 &&
+    flights.every(flight => flight && !flight.isRoundTrip) &&
+    flights.filter(flight => getFlightSupplier(flight) === 'NIRA').length === 1 &&
+    flights.filter(flight => getFlightSupplier(flight) === 'AIRTOUR').length === 1
+}
+
+// تنها پاسخ عدم رزرو قطعی که تا این مرحله در ایرتور دیده شده OFFER_NOT_FOUND است.
+// وجود PNR، پاسخ ناقص، timeout یا تغییر قیمت را عدم رزرو قطعی تلقی نکن.
+function isExplicitAirtourRejection(response) {
+  let data = response
+  if (typeof data === 'string') {
+    try { data = JSON.parse(data) } catch { return false }
+  }
+
+  if (!data || typeof data !== 'object' || Array.isArray(data) ||
+      String(data.code || '').trim().toUpperCase() !== 'OFFER_NOT_FOUND' ||
+      Number(data.status) === 3 ||
+      (data.reserveInfos != null &&
+        (!Array.isArray(data.reserveInfos) || data.reserveInfos.length !== 0))) {
+    return false
+  }
+
+  const identifiers = [
+    data.pnr, data.PNR, data.providerPnr, data.airlinePnr, data.referenceId,
+    data.uniqueId, data.duplicateReference, data.error?.duplicateReference
+  ]
+  return identifiers.every(value =>
+    value == null || ['', '0'].includes(String(value).trim())
+  )
+}
+
+// ساختار پاسخ موفق مشاهده‌شده ایرتور: status=3، reserveInfos[].pnr.
+// تا زمان دریافت مستندات کامل سایر statusها، فقط همین وضعیت پذیرفته می‌شود.
+function parseAirtourReservation(response) {
+  const data = typeof response === 'string' ? JSON.parse(response) : response
+  const infos = data?.reserveInfos
+
+  if (!Array.isArray(infos) || !infos.length) {
+    throw new Error(data?.message || 'اطلاعات رزرو ایرتور در پاسخ موجود نیست')
+  }
+
+  const pnrs = new Set()
+  for (const info of infos) {
+    const errorCode = info?.error?.code
+    const errorMessage = String(info?.error?.message || '').trim()
+
+    if ((errorCode != null && !['', '0'].includes(String(errorCode).trim())) || errorMessage) {
+      throw new Error(errorMessage || String(errorCode || 'رزرو ایرتور با خطا مواجه شد'))
+    }
+
+    if (info?.priceChange != null) {
+      throw new Error('پاسخ رزرو ایرتور شامل تغییر قیمت است؛ قبل از ادامه وضعیت رزرو را بررسی کنید')
+    }
+
+    const pnr = String(info?.pnr ?? '').trim()
+    if (!pnr || pnr === '0') {
+      throw new Error('کد رزرو ایرتور در پاسخ موجود نیست')
+    }
+    pnrs.add(pnr)
+  }
+
+  if (Number(data.status) !== 3) {
+    throw new Error('وضعیت رزرو ایرتور تأیید نشده است')
+  }
+
+  // در قرارداد فعلی یک رکورد برای پیشنهاد Pair داریم. چند PNR متفاوت
+  // را به یک PNR تبدیل نکن و برای آن حالت تا تعیین مدل ذخیره‌سازی توقف کن.
+  if (pnrs.size !== 1) {
+    throw new Error('پاسخ رزرو ایرتور چند PNR متفاوت دارد؛ وضعیت رزرو را بررسی کنید')
+  }
+
+  return {
+    pnr: [...pnrs][0],
+    status: Number(data.status),
+    warnings: Array.isArray(data.warnings) ? data.warnings : []
+  }
+}
+
 async function reserveFlightByProvider(
   flight,
   passengers,
@@ -4493,9 +4867,57 @@ async function reserveFlightByProvider(
   //   }
   // }
 
+  if (supplier === 'AIRTOUR') {
+    if (!isProviderReservationTestEnabled('AIRTOUR')) {
+      throw new Error('رزرو ایرتور هنوز فقط در حالت تست فعال است')
+    }
+
+    let reservePassengers
+    try {
+      reservePassengers = passengers.map(passenger =>
+        mapPassengerToAirtour(passenger, contactInfo)
+      )
+      // اعتبارسنجی محلی پیش از ارسال POST.
+      buildAirtourReservePayload(flight, reservePassengers)
+    } catch (error) {
+      const validationError = new Error(error?.message || 'اطلاعات رزرو ایرتور معتبر نیست')
+      validationError.airtourNotBooked = true
+      throw validationError
+    }
+
+    let response
+    try {
+      response = await reserveAirtourFlight(flight, reservePassengers)
+    } catch (error) {
+      // $fetch در خطای HTTP ممکن است پاسخ JSON را داخل data قرار دهد.
+      const errorBody = error?.data ?? error?.response?._data
+      const reserveError = new Error(errorBody?.message || error?.message || 'رزرو ایرتور تأیید نشد')
+      reserveError.airtourNotBooked = isExplicitAirtourRejection(errorBody)
+      throw reserveError
+    }
+
+    console.log('AIRTOUR Reserve Test Response:', response)
+    let reservation
+    try {
+      reservation = parseAirtourReservation(response)
+    } catch (error) {
+      const reserveError = new Error(error?.message || 'رزرو ایرتور تأیید نشد')
+      reserveError.airtourNotBooked = isExplicitAirtourRejection(response)
+      throw reserveError
+    }
+
+    return {
+      flightId: flight.id,
+      supplier: 'AIRTOUR',
+      airline: flight.airline || '',
+      ...reservation,
+      reserveResponse: response
+    }
+  }
+
   if (supplier === 'SEPEHRAN') {
     // تا تکمیل Issue سپهران، فقط در حالت تست مجاز است.
-    if (!debugPaymentEnabled) {
+    if (!isProviderReservationTestEnabled('SEPEHRAN')) {
       throw new Error('رزرو سپهران هنوز فقط در حالت تست فعال است')
     }
 
@@ -4563,7 +4985,17 @@ async function reserveFlights(
 
   const results=[]
 
-  for(const flight of safeFlights){
+  // در ترکیب نیرا و ایرتور، ترتیب رزرو همیشه ابتدا نیراست تا در صورت
+  // خطای ایرتور امکان CancelPNR وجود داشته باشد. ترتیب قرارداد عوض نمی‌شود؛
+  // buildUpdateContractPayload رزروها را با flightId تطبیق می‌دهد.
+  const reservationOrder = isNiraAirtourMixedRoundTrip(safeFlights)
+    ? [
+        safeFlights.find(flight => getFlightSupplier(flight) === 'NIRA'),
+        safeFlights.find(flight => getFlightSupplier(flight) === 'AIRTOUR')
+      ]
+    : safeFlights
+
+  for(const flight of reservationOrder){
     const supplier=
       getFlightSupplier(
         flight
@@ -4578,8 +5010,8 @@ async function reserveFlights(
         contactInfo
       )
     } catch (error) {
-      // فقط در این سناریو: نیرا موفق شده، سپس رزرو سپهران ناموفق شده است.
-      const bookedNiraFlights = supplier === 'SEPEHRAN'
+      // نیرا موفق شده، سپس رزرو سپهران یا ایرتور ناموفق شده است.
+      const bookedNiraFlights = ['SEPEHRAN', 'AIRTOUR'].includes(supplier)
         ? results.filter(item => item?.supplier === 'NIRA' && item?.pnr)
         : []
 
@@ -4587,21 +5019,28 @@ async function reserveFlights(
         throw error
       }
 
+      const supplierName = supplier === 'AIRTOUR' ? 'ایرتور' : 'سپهران'
       try {
         for (const booked of bookedNiraFlights) {
           await cancelNiraPnr(booked.airline, booked.pnr)
         }
       } catch (cancelError) {
         console.error('NIRA CancelPNR rollback failed:', cancelError)
-        throw new Error('رزرو سپهران ناموفق بود و لغو رزرو نیرا تأیید نشد. قبل از تلاش مجدد، وضعیت رزرو را بررسی کنید.')
+        throw new Error(`رزرو ${supplierName} ناموفق بود و لغو رزرو نیرا تأیید نشد. قبل از تلاش مجدد، وضعیت رزرو را بررسی کنید.`)
       }
 
-      const canRetry = error?.sepehranNotBooked === true
+      // قفل تست تنها پس از لغو تأییدشده نیرا و عدم رزرو قطعی تأمین‌کننده
+      // دوم باز می‌شود. هیچ رزروی به صورت خودکار تکرار نمی‌شود.
+      const canRetry = supplier === 'AIRTOUR'
+        ? error?.airtourNotBooked === true
+        : error?.sepehranNotBooked === true
 
       const rollbackError = new Error(
         canRetry
-          ? 'رزرو سپهران ناموفق بود و رزرو نیرا با موفقیت لغو شد. می‌توانید دوباره تلاش کنید.'
-          : 'رزرو نیرا لغو شد، اما وضعیت رزرو سپهران نامشخص است. قبل از تلاش مجدد، وضعیت سپهران را بررسی کنید.'
+          ? (supplier === 'AIRTOUR'
+            ? 'رزرو ایرتور ناموفق بود و رزرو نیرا با موفقیت لغو شد. دوباره جستجو کنید.'
+            : 'رزرو سپهران ناموفق بود و رزرو نیرا با موفقیت لغو شد. می‌توانید دوباره تلاش کنید.')
+          : `رزرو نیرا لغو شد، اما وضعیت رزرو ${supplierName} نامشخص است. قبل از تلاش مجدد، وضعیت ${supplierName} را بررسی کنید.`
       )
 
       rollbackError.canRetryAfterNiraCancel = canRetry
@@ -4647,6 +5086,8 @@ async function handleFinalPayment() {
   }
 
   let debugContractId = null
+  let airtourReservedPnr = ''
+  let mixedNiraReservedPnr = ''
 
   try {
     paymentLoading.value = true
@@ -4670,14 +5111,39 @@ async function handleFinalPayment() {
       )
     }
 
+    const airtourFlights = selectedFlights.filter(
+      flight => getFlightSupplier(flight) === 'AIRTOUR'
+    )
+    const hasAirtourFlights = airtourFlights.length > 0
+
+    if (hasAirtourFlights) {
+      if (!isProviderReservationTestEnabled('AIRTOUR')) {
+        throw new Error('رزرو ایرتور هنوز فقط در حالت تست فعال است')
+      }
+
+      // یک پیشنهاد ایرتور (یک‌طرفه یا Pair)، یا دو پیشنهاد مستقل
+      // نیرا + ایرتور. Pair را با پرواز دیگری ترکیب نمی‌کنیم.
+      const isSingleAirtourOffer =
+        selectedFlights.length === 1 && airtourFlights.length === 1
+
+      if (!isSingleAirtourOffer && !isNiraAirtourMixedRoundTrip(selectedFlights)) {
+        throw new Error('ترکیب پروازهای انتخاب‌شده ایرتور معتبر نیست')
+      }
+
+      if (!(await checkAirtourCredit(airtourFlights))) {
+        throw new Error('اعتبار ایرتور برای رزرو پرواز کافی نیست')
+      }
+    }
+
     const sepehranFlights = selectedFlights.filter(
       flight => getFlightSupplier(flight) === 'SEPEHRAN'
     )
 
     const hasSepehranFlights = sepehranFlights.length > 0
+    const hasTestProviders = hasAirtourFlights || hasSepehranFlights
 
     if (hasSepehranFlights) {
-      if (!debugPaymentEnabled) {
+      if (!isProviderReservationTestEnabled('SEPEHRAN')) {
         throw new Error('رزرو سپهران هنوز فقط در حالت تست فعال است')
       }
 
@@ -4730,14 +5196,23 @@ const contactInfo = {
 }
     
 
+    // قبل از قفل رزرو تستی، ورودی ایرتور را اعتبارسنجی می‌کنیم.
+    // این بخش هیچ درخواست شبکه‌ای ارسال نمی‌کند.
+    if (hasAirtourFlights) {
+      const reservePassengers = passengers.map(passenger =>
+        mapPassengerToAirtour(passenger, contactInfo)
+      )
+      buildAirtourReservePayload(airtourFlights[0], reservePassengers)
+    }
+
     // بررسی اعتبار و تعیین روش پرداخت قبل از رزرو
     const initialPaymentData = await createPaymentData(contactInfo.mobile)
 
     // پیش از رزرو واقعی، از وجود شناسه معتبر برای تمام پروازها مطمئن شو.
     resolveSavedContractFlightIds(currentContractData.value, selectedFlights)
 
-    // جلوگیری از رزرو مجدد همین قرارداد در حالت تست
-    if (debugPaymentEnabled) {
+    // قفل رزرو تستی حتی هنگام فعال بودن ادامه مسیر پرداخت حفظ می‌شود.
+    if (debugPaymentEnabled || hasTestProviders) {
       const saved = currentContractData.value?.addResponse
       debugContractId = Number(saved?.data?.id || saved?.id || 0)
       if (!Number.isSafeInteger(debugContractId) || debugContractId <= 0) {
@@ -4759,7 +5234,21 @@ const contactInfo = {
         contactInfo
       )
 
-    if (debugPaymentEnabled && hasSepehranFlights) {
+    if (hasAirtourFlights) {
+      const airtourResult = reserveResults.find(item => item.supplier === 'AIRTOUR')
+      airtourReservedPnr = airtourResult?.pnr || ''
+      if (isNiraAirtourMixedRoundTrip(selectedFlights)) {
+        mixedNiraReservedPnr = reserveResults.find(item => item.supplier === 'NIRA')?.pnr || ''
+        if (!mixedNiraReservedPnr) {
+          throw new Error('کد رزرو تأییدشده نیرا موجود نیست')
+        }
+      }
+      if (!airtourReservedPnr) {
+        throw new Error('کد رزرو تأییدشده ایرتور موجود نیست')
+      }
+    }
+
+    if (hasSepehranFlights) {
       const sepehranResult = reserveResults.find(item => item.supplier === 'SEPEHRAN')
       console.log('SEPEHRAN Reserve Test Response:', sepehranResult?.reserveResponse)
     }
@@ -4795,6 +5284,18 @@ const contactInfo = {
       extractContractIdFromUpdate(
         updateResponse
       )
+
+    // برای هر دو Provider تستی، توقف قبل از پرداخت مستقل از اجازه رزرو است.
+    // اگر ادامه آزمایشی مجاز باشد، هر دو از مسیر مشترک ذخیره PaymentSession
+    // و continuePaymentAfterUpdate عبور می‌کنند؛ نه مسیر میان‌بر Verify.
+    if (hasTestProviders && debugPaymentEnabled) {
+      const reservedCodes = reserveResults
+        .map(item => `${item.supplier}: ${item.pnr}`)
+        .join('، ')
+      console.log('[DEBUG] Reservation saved; payment stopped:', { contractId, reservedCodes })
+      toast.success(`حالت تست: رزرو (${reservedCodes}) ثبت شد؛ پرداخت و Verify متوقف شدند.`)
+      return
+    }
 
     /*
      * ۵. بعد از Update،
@@ -4832,9 +5333,8 @@ const contactInfo = {
     )
   } 
   catch(error){
-  // تلاش دوباره فقط بعد از لغو قطعی نیرا و عدم رزرو قطعی سپهران.
+  // تلاش دوباره فقط بعد از لغو قطعی نیرا و عدم رزرو قطعی سپهران/ایرتور.
   if (
-    debugPaymentEnabled &&
     Number.isSafeInteger(debugContractId) &&
     debugContractId > 0 &&
     error?.canRetryAfterNiraCancel === true
@@ -4847,11 +5347,14 @@ const contactInfo = {
     error
   )
 
-  paymentError.value=
-    getErrorMessage(
-      error,
-      'خطا در رزرو و پرداخت'
-    )
+  paymentError.value = airtourReservedPnr
+    ? (mixedNiraReservedPnr
+      ? `رزرو نیرا (${mixedNiraReservedPnr}) و ایرتور (${airtourReservedPnr}) انجام شد، اما ثبت قرارداد تأیید نشد. قبل از رزرو مجدد، وضعیت همین PNRها و قرارداد را بررسی کنید.`
+      : `رزرو ایرتور با کد ${airtourReservedPnr} انجام شد، اما ثبت قرارداد تأیید نشد. قبل از رزرو مجدد، وضعیت همین PNR و قرارداد را بررسی کنید.`)
+    : getErrorMessage(
+        error,
+        'خطا در رزرو و پرداخت'
+      )
 
   toast.error(
     paymentError.value
@@ -4949,7 +5452,31 @@ const contractFlights=
               )
           )
 
+      let niraFlightJson
       let sepehranFlightJson
+      let airtourFlightJson
+
+      if (getFlightSupplier(flight) === 'NIRA') {
+        const savedContract = addResponse?.data || addResponse
+        const savedFlight = (savedContract?.contractFlights || []).find(
+          item => Number(item?.id) === savedFlightIds[index]
+        )
+        const addedFlight = addPayload?.contractFlights?.[index]
+        niraFlightJson = buildNiraReservedFlightJson(
+          flight, addedFlight, savedFlight, reserve
+        )
+      }
+
+      if (getFlightSupplier(flight) === 'AIRTOUR') {
+        const savedContract = addResponse?.data || addResponse
+        const savedFlight = (savedContract?.contractFlights || []).find(
+          item => Number(item?.id) === savedFlightIds[index]
+        )
+        const addedFlight = addPayload?.contractFlights?.[index]
+        airtourFlightJson = buildAirtourReservedFlightJson(
+          flight, addedFlight, savedFlight, reserve
+        )
+      }
 
       if (getFlightSupplier(flight) === 'SEPEHRAN') {
         const savedContract = addResponse?.data || addResponse
@@ -4986,8 +5513,14 @@ const contractFlights=
     return {
       id: savedFlightIds[index],
       contractId,
+      ...(getFlightSupplier(flight) === 'NIRA'
+        ? { flightJson: niraFlightJson }
+        : {}),
       ...(getFlightSupplier(flight) === 'SEPEHRAN'
         ? { flightJson: sepehranFlightJson }
+        : {}),
+      ...(getFlightSupplier(flight) === 'AIRTOUR'
+        ? { flightJson: airtourFlightJson }
         : {}),
       ...getContractFlightCities(flight),
       origin: flight?.origin || flight?.from || flight?.originCode || '',
@@ -5025,21 +5558,34 @@ const contractFlights=
   })
 
 // ترتیب این آرایه از انتخاب کاربر می‌آید، نه از پاسخ بک‌اند.
-// برای پارتو UniqueId الزاماً PNR ایرلاین نیست؛ پس فعلاً آن را
-// در فیلد PNR مسافر ذخیره نمی‌کنیم.
+// PNR رزرو نیرا، providerPnr سپهران و PNR ایرتور در اطلاعات مسافر
+// ثبت می‌شوند؛ هنگام Issue می‌توان PNR نهایی ایرلاین را جایگزین کرد.
+// برای پارتو UniqueId الزاماً PNR ایرلاین نیست؛ منطق آن تغییر نمی‌کند.
 const getPassengerReservationPnr = flight => {
-  if (String(flight?.flightSupplier || '').trim().toUpperCase() !== 'NIRA') {
+  const supplier = String(flight?.flightSupplier || '').trim().toUpperCase()
+  if (!['NIRA', 'SEPEHRAN', 'AIRTOUR'].includes(supplier)) {
     return null
   }
   const pnr = String(flight?.pnr || '').trim()
   if (!pnr) {
-    throw new Error('کد رزرو پرواز نیرا برای ثبت در اطلاعات مسافر موجود نیست')
+    throw new Error(`کد رزرو پرواز ${supplier} برای ثبت در اطلاعات مسافر موجود نیست`)
   }
   return pnr
 }
 
 const goTicketPNR = getPassengerReservationPnr(contractFlights[0])
-const retTicketPNR = getPassengerReservationPnr(contractFlights[1])
+
+// پیشنهاد Pair سپهران/ایرتور یک رکورد پرواز و یک PNR مشترک دارد.
+// هر دو مسیر همان کد رزرو را دریافت می‌کنند. در یک‌طرفه، برگشت null است.
+const isCombinedProviderRoundTrip =
+  contractFlights.length === 1 &&
+  contractSourceFlights.length === 1 &&
+  contractSourceFlights[0]?.isRoundTrip === true &&
+  ['SEPEHRAN', 'AIRTOUR'].includes(getFlightSupplier(contractSourceFlights[0]))
+
+const retTicketPNR = isCombinedProviderRoundTrip
+  ? goTicketPNR
+  : getPassengerReservationPnr(contractFlights[1])
 
 const savedContract=
   currentContractData?.addResponse?.data||
