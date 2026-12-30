@@ -43,6 +43,7 @@ import { defineStore } from 'pinia'
 import { searchAllProviders } from '~/services/searchFlights.js'
 import { NIRA_FLIGHT_CLASSES } from './niraFlightClasses.js'
 import { getSepehranFlightFare } from '~/services/providers/sepehran.js'
+import { buildAirtourSearchPricing } from '~/services/providers/airtour.js'
 export const useFlightStore = defineStore('flights', {
   state: () => ({
     contractCompanies: [],
@@ -2355,6 +2356,9 @@ clearPartoSessionId(){
       index
     )
   }
+if (provider === 'AIRTOUR') {
+  return buildAirtourSearchPricing(flight, passengerCounts, index)
+}
 if (provider === 'SEPEHRAN') {
   return await this.buildSepehranFinalPricing(
     flight,
@@ -2375,34 +2379,68 @@ async buildSepehranFinalPricing(flight, passengerCounts, index = 0) {
     infants: passengerCounts.infant
   })
 
-  const passengerPrices = [
+  // TotalPrice هر نوع مسافر، قیمت نهایی کل سفر برای تمام مسافران آن نوع است.
+  // در پیشنهاد Pair، Fare ممکن است فقط نرخ پرواز رفت باشد؛ آن را مبنای
+  // قیمت نهایی یک مسافر قرار نمی‌دهیم.
+  const passengerGroups = [
     {
       type: 'ADL',
       label: 'بزرگسال',
-      count: Number(passengerCounts.adult || 0),
-      unitPrice: Number(fare.adultFare),
-      total: Number(fare.adultTotalPrice)
+      count: Number(passengerCounts.adult ?? 0),
+      total: fare.adultTotalPrice
     },
     {
       type: 'CHD',
       label: 'کودک',
-      count: Number(passengerCounts.child || 0),
-      unitPrice: Number(fare.childFare),
-      total: Number(fare.childTotalPrice)
+      count: Number(passengerCounts.child ?? 0),
+      total: fare.childTotalPrice
     },
     {
       type: 'INF',
       label: 'نوزاد',
-      count: Number(passengerCounts.infant || 0),
-      unitPrice: Number(fare.infantFare),
-      total: Number(fare.infantTotalPrice)
+      count: Number(passengerCounts.infant ?? 0),
+      total: fare.infantTotalPrice
     }
-  ].filter(item => item.count > 0)
+  ]
+
+  if (passengerGroups.some(item => !Number.isSafeInteger(item.count) || item.count < 0)) {
+    throw new Error('تعداد مسافران سپهران معتبر نیست.')
+  }
+
+  const passengerPrices = passengerGroups
+    .filter(item => item.count > 0)
+    .map(item => {
+      const total = Number(item.total)
+
+      if (
+        item.total == null ||
+        String(item.total).trim() === '' ||
+        !Number.isSafeInteger(total) ||
+        total < 0 ||
+        total % item.count !== 0
+      ) {
+        throw new Error(`قیمت نهایی مسافر ${item.label} سپهران معتبر نیست یا بین مسافران قابل تقسیم نیست.`)
+      }
+
+      return {
+        type: item.type,
+        label: item.label,
+        count: item.count,
+        unitPrice: total / item.count,
+        total
+      }
+    })
 
   const totalPrice = Number(fare.totalPrice)
+  const passengersTotal = passengerPrices.reduce((sum, item) => sum + item.total, 0)
 
-  if (!Number.isFinite(totalPrice) || totalPrice <= 0) {
+  // اختلاف واقعی پاسخ وب‌سرویس نباید با گرد کردن یا حذف کنترل مخفی شود.
+  if (!Number.isSafeInteger(totalPrice) || totalPrice <= 0) {
     throw new Error('قیمت نهایی پرواز سپهران معتبر نیست.')
+  }
+
+  if (passengersTotal !== totalPrice) {
+    throw new Error('مجموع قیمت مسافران سپهران با مبلغ کل Fare مطابقت ندارد.')
   }
 
   return {

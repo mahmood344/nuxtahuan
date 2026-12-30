@@ -314,6 +314,9 @@
               >
                 {{ String(ticket.flight?.arrTime ?? '').trim().slice(0, 5) || '-' }}
               </p>
+              <p v-if="ticket.flight?.flightSupplier === 'AIRTOUR' && ticket.flight?.arrDate && String(ticket.flight.arrDate).slice(0,10) !== String(ticket.departureDate).slice(0,10)" class="text-xs text-slate-600">
+                {{ formatBookingDate(String(ticket.flight.arrDate)) }}
+              </p>
             </div>
 
             <div class="text-center">
@@ -445,12 +448,7 @@
               <dd
                 class="mt-1 text-lg font-black text-blue-950"
               >
-                {{
-                  formatPrice(
-                    ticket.totalPrice
-                  )
-                }}
-                ریال
+                {{ formatTicketAmount(ticket, ticket.totalPrice, 'totalPrice') }}
               </dd>
             </div>
           </dl>
@@ -472,8 +470,7 @@
             </p>
 
             <p class="mt-1 font-bold">
-              {{ formatPrice(ticket.fare) }}
-              ریال
+              {{ formatTicketAmount(ticket, ticket.fare, 'fare') }}
             </p>
           </div>
 
@@ -485,14 +482,7 @@
             </p>
 
             <p class="mt-1 font-bold">
-              {{
-                formatPrice(
-                  getTaxesTotal(
-                    ticket.taxes
-                  )
-                )
-              }}
-              ریال
+              {{ formatTicketAmount(ticket, getTaxesTotal(ticket.taxes), 'tax') }}
             </p>
           </div>
 
@@ -514,20 +504,18 @@
             </p>
 
             <p class="mt-1 font-black">
-              {{
-                formatPrice(
-                  ticket.totalPrice
-                )
-              }}
-              ریال
+              {{ formatTicketAmount(ticket, ticket.totalPrice, 'totalPrice') }}
             </p>
           </div>
         </div>
+        <p v-if="ticket.priceScope" class="mt-2 text-xs text-slate-500">
+          مبالغ درج‌شده مجموع دو مسیر رفت و برگشت است.
+        </p>
       </section>
 
       <!-- Rules -->
       <footer
-        class="border-t border-blue-100 px-6 py-5"
+        class="px-6 py-4"
       >
         <h3
           class="font-bold text-blue-900"
@@ -535,24 +523,44 @@
           قوانین و مقررات
         </h3>
 
-        <ul
-          class="mt-3 space-y-2 text-xs leading-6 text-slate-600"
-        >
-          <li>
-            هزینه کنسلی مطابق قوانین ایرلاین محاسبه می‌شود.
-          </li>
-
-          <li>
-            حضور مسافر حداقل دو ساعت قبل از پرواز در فرودگاه الزامی است.
-          </li>
-
-          <li>
-            مسئولیت کنترل صحت نام، کد ملی، مسیر و تاریخ پرواز بر عهده مسافر است.
-          </li>
-        </ul>
+        <!-- قوانین همان مسیر؛ در صفحه و PDF به‌صورت باز نمایش داده می‌شوند. -->
+        <div class="refund-section mt-3" dir="rtl">
+          <template v-if="ticket.refundRules?.length">
+            <ul
+              class="refund-grid"
+              :style="{ '--refund-columns': Math.min(4, Math.max(1, Math.ceil(ticket.refundRules.length / 2))) }"
+            >
+              <li
+                v-for="(rule, index) in ticket.refundRules"
+                :key="index"
+                class="refund-rule"
+                :class="{ 'refund-rule-full': !!rule.detail }"
+              >
+                <span class="refund-index">{{ formatPrice(index + 1) }}.</span>
+                <div class="refund-rule-body">
+                  <div class="refund-rule-heading">
+                    <span>{{ rule.title }}</span>
+                    <span
+                      v-if="rule.penaltyPercent != null || rule.penaltyAmount != null"
+                      class="refund-penalty"
+                    >{{ formatRefundPenalty(rule) }}</span>
+                  </div>
+                  <p v-if="rule.detail" class="refund-detail">{{ rule.detail }}</p>
+                </div>
+              </li>
+            </ul>
+            <!-- <p
+              v-if="ticket.refundRulesSource === 'saved'"
+              class="mt-2 text-xs leading-5 text-slate-500"
+            >قوانین ثبت‌شده هنگام خرید.</p> -->
+          </template>
+          <p v-else class="mt-2 text-xs leading-5 text-slate-600">
+            جزئیات قوانین کنسلی برای این پرواز در دسترس نیست؛ مبلغ جریمه مطابق قوانین تأمین‌کننده تعیین می‌شود.
+          </p>
+        </div>
 
         <div
-          class="mt-5 flex flex-col gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500 md:flex-row md:items-center md:justify-between"
+          class="mt-4 flex flex-col gap-2 text-xs text-slate-500 md:flex-row md:items-center md:justify-between"
         >
           <p>
             پشتیبانی آهوان:
@@ -578,7 +586,24 @@ type EtrTax = {
   TaxCode: string
 }
 
+type PrintableRefundRule = {
+  title: string
+  detail?: string
+  penaltyPercent?: number
+  penaltyAmount?: number
+  currency?: string
+}
+
 type PrintableTicket = {
+  priceScope?: 'round-trip' | 'included-in-outbound'
+  originAirportName?: string
+  destinationAirportName?: string
+  isCancelled?: boolean
+  passportNumber?: string
+  nationality?: string
+  genderTitle?: string
+  refundRules?: PrintableRefundRule[]
+  refundRulesSource?: 'live' | 'saved' 
   baggageAllowance?: string
   key: string
   contractId: number
@@ -655,6 +680,31 @@ const formatPrice = (
   )
 }
 
+// در برگشت ایرتور، مبالغ اصلی مسافر از ticket-info برای نمایش خوانده می‌شوند.
+// مقادیر محاسباتی قرارداد و کارت (که مانع جمع دوباره‌اند) تغییر نمی‌کنند.
+const formatTicketAmount = (
+  ticket: PrintableTicket,
+  value: number | string,
+  field: 'totalPrice' | 'fare' | 'tax'
+): string => {
+  const displayValue = ticket.priceScope === 'included-in-outbound'
+    ? ticket.etr?.[field]
+    : value
+  if (displayValue == null || String(displayValue).trim() === '' ||
+      !Number.isFinite(Number(displayValue)) || Number(displayValue) < 0) return '-'
+  return formatPrice(displayValue) + ' ریال'
+}
+
+const formatRefundPenalty = (rule: PrintableRefundRule): string => {
+  const values: string[] = []
+  if (rule.penaltyPercent != null) values.push(`${formatPrice(rule.penaltyPercent)}٪ جریمه`)
+  if (rule.penaltyAmount != null) {
+    const currency = String(rule.currency || '').trim()
+    values.push(`جریمه ${formatPrice(rule.penaltyAmount)}${currency ? ' ' + (currency.toUpperCase() === 'IRR' ? 'ریال' : currency) : ' (واحد اعلام نشده)'}`)
+  }
+  return values.join(' / ')
+}
+
 const getTaxesTotal = (
   taxes: EtrTax[]
 ): number => {
@@ -679,6 +729,8 @@ const getStatusTitle = (
     String(status || '')
       .trim()
       .toUpperCase()
+
+  if (value === 'CANCELLED') return 'کنسل شده'
 
   if (
     value === 'OPEN FOR USE' ||
@@ -709,6 +761,64 @@ const getStatusTitle = (
 </script>
 
 <style scoped>
+.refund-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 18px;
+  padding: 0;
+  list-style: none;
+  color: #334155;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.refund-rule {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 5px;
+  min-width: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.refund-index {
+  font-weight: 700;
+  color: #334155;
+  white-space: nowrap;
+}
+.refund-rule-body {
+  min-width: 0;
+}
+/* بلیت دسکتاپ/PDF: قوانین کوتاه (تا ۸ مورد) در دو ردیف.
+   متن‌های طولانی و موبایل بدون حذف محتوا به ردیف بعد می‌روند. */
+@media (min-width: 900px) {
+  .refund-grid {
+    grid-template-columns: repeat(var(--refund-columns, 2), minmax(0, 1fr));
+  }
+}
+@media (max-width: 479px) {
+  .refund-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.refund-rule-full { grid-column: 1 / -1; }
+.refund-rule-heading {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  column-gap: 6px;
+  row-gap: 0;
+}
+.refund-penalty {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: #1e3a8a;
+}
+.refund-detail {
+  margin-top: 3px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .ticket-list {
   display: flex;
   flex-direction: column;

@@ -213,7 +213,7 @@
     <div
       v-for="order in visibleOrders"
       :key="order.id"
-      class="order-card"
+      class="order-card order-card-summary"
     >
       <div class="order-column">
         <span class="order-label">
@@ -231,9 +231,18 @@
         </span>
 
         <span>
-  {{ isHotelContract(order.contract) ? 'هتل ' : '' }}
   {{ order.type }}
 </span>
+      </div>
+
+      <div class="order-column">
+        <span class="order-label">نام مسافر</span>
+        <span dir="auto">{{ order.firstPassengerName }}</span>
+      </div>
+
+      <div class="order-column">
+        <span class="order-label">{{ order.serviceLabel }}</span>
+        <span dir="auto">{{ order.serviceName }}</span>
       </div>
 
       <div class="order-column">
@@ -259,7 +268,7 @@
       <div class="flex items-center justify-center">
         <button
           type="button"
-          class="rounded-full bg-[#14179e] px-5 py-2.5 text-xs font-bold text-white"
+          class="rounded-full bg-[#14179e] px-5 py-2.5 text-[10px] font-bold text-white"
           @click="openOrderDetails(order.contract)"
         >
           اطلاعات بیشتر
@@ -549,7 +558,7 @@
     <div
       v-for="order in filteredContractOrders"
       :key="`contract-${order.id}`"
-      class="order-card"
+      class="order-card order-card-summary"
     >
       <div class="order-column">
         <span class="order-label">
@@ -569,6 +578,16 @@
         <span>
           {{ order.type }}
         </span>
+      </div>
+
+      <div class="order-column">
+        <span class="order-label">نام مسافر اول</span>
+        <span dir="auto">{{ order.firstPassengerName }}</span>
+      </div>
+
+      <div class="order-column">
+        <span class="order-label">{{ order.serviceLabel }}</span>
+        <span dir="auto">{{ order.serviceName }}</span>
       </div>
 
       <div class="order-column">
@@ -1970,6 +1989,21 @@
        لیست بلیت‌ها
       </h2>
 
+      <p v-if="sepehranInfoLoading" class="mb-4 rounded-xl bg-slate-50 p-3 text-sm text-gray-600">
+        در حال دریافت اطلاعات بلیت‌های سپهران...
+      </p>
+      <div v-if="sepehranInfoError" class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+        <span>{{ sepehranInfoError }}</span>
+        <button type="button" class="font-bold underline" :disabled="sepehranInfoLoading" @click="loadSepehranContractTicketInfo(selectedContract)">تلاش مجدد</button>
+      </div>
+
+      <p v-if="airtourInfoLoading" class="mb-4 rounded-xl bg-slate-50 p-3 text-sm text-gray-600">
+        در حال دریافت اطلاعات بلیت‌های ایرتور...
+      </p>
+      <div v-if="airtourInfoError" class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+        <span>{{ airtourInfoError }}</span>
+        <button type="button" class="font-bold underline" :disabled="airtourInfoLoading" @click="loadAirtourContractTicketInfo(selectedContract)">تلاش مجدد</button>
+      </div>
 
       <!-- =============================== -->
       <!-- Mobile Flight Cards -->
@@ -2168,7 +2202,7 @@
               text-gray-800
              "
             >
-             {{formatPrice(row.amount)}}
+             {{ row.amountScope === 'not-separated' ? 'تفکیک نشده' : formatPrice(row.amount) + (row.amountScope === 'pair-total' ? ' (کل رفت‌وبرگشت)' : '') }}
             </span>
            </div>
           </div>
@@ -2202,7 +2236,7 @@
            "
            :class="getCancelButtonClass(row)"
            :disabled="
-            !row.canCancel||
+            (!row.canCancel&&!row.canResumeSepehranRefund&&!row.canFinalizeSepehranRefund&&!row.canFinalizeAirtourRefund)||
             cancellingTicketKey===row.key
            "
 @click="handleCancelTicket(row)"          >
@@ -2354,7 +2388,7 @@
           </td>
 
           <td class="px-4 py-5">
-           {{formatPrice(row.amount)}}
+           {{ row.amountScope === 'not-separated' ? 'تفکیک نشده' : formatPrice(row.amount) + (row.amountScope === 'pair-total' ? ' (کل رفت‌وبرگشت)' : '') }}
           </td>
 
           <td class="px-4 py-5">
@@ -2423,7 +2457,7 @@
              "
              :class="getCancelButtonClass(row)"
              :disabled="
-              !row.canCancel||
+              (!row.canCancel&&!row.canResumeSepehranRefund&&!row.canFinalizeSepehranRefund&&!row.canFinalizeAirtourRefund)||
               cancellingTicketKey===row.key
              "
 @click="handleCancelTicket(row)"            >
@@ -3634,8 +3668,13 @@
           </button>
         </div>
 
+        <div v-if="cancelModalStep === 'loading'" class="mt-6 py-6 text-center text-sm text-gray-600">
+          <div class="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-4 border-gray-200 border-t-[#14179e]"></div>
+          در حال دریافت اطلاعات بلیت و جریمه {{ selectedCancelRow?.provider === 'AIRTOUR' ? 'ایرتور' : 'سپهران' }}...
+        </div>
+
         <div
-          v-if="cancelModalStep === 'confirm'"
+          v-else-if="cancelModalStep === 'confirm'"
           class="mt-6"
         >
           <p class="text-center leading-8 text-gray-700">
@@ -3659,13 +3698,35 @@
               <span>کد رزرو:</span>
               <b dir="ltr" class="break-all">{{ selectedCancelRow?.pnr || '-' }}</b>
             </div>
+            <div v-if="selectedCancelRow?.provider === 'AIRTOUR'" class="flex justify-between gap-4">
+              <span>شماره کوپن:</span>
+              <b dir="ltr">{{ selectedCancelRow.airtour?.couponNumber || '-' }}</b>
+            </div>
+            <template v-if="selectedCancelRow?.provider === 'AIRTOUR'">
+              <div v-if="cancelInitialPreview?.totalAmount != null" class="flex justify-between gap-4">
+                <span>مبلغ کل این مسیر:</span>
+                <b>{{ formatPrice(Math.round(cancelInitialPreview.totalAmount)) }} ریال</b>
+              </div>
+              <div v-if="cancelInitialPreview?.fareAmount != null" class="flex justify-between gap-4">
+                <span>مبلغ پایه:</span>
+                <b>{{ formatPrice(Math.round(cancelInitialPreview.fareAmount)) }} ریال</b>
+              </div>
+              <div v-if="cancelInitialPreview?.taxAmount != null" class="flex justify-between gap-4">
+                <span>مالیات و عوارض:</span>
+                <b>{{ formatPrice(Math.round(cancelInitialPreview.taxAmount)) }} ریال</b>
+              </div>
+              <div v-if="cancelInitialPreview?.penaltyPercent != null" class="flex justify-between gap-4">
+                <span>درصد جریمه:</span>
+                <b>{{ cancelInitialPreview.penaltyPercent }}٪</b>
+              </div>
+            </template>
             <div class="flex flex-wrap justify-between gap-2 border-t border-gray-200 pt-3">
               <span>جریمه کنسلی:</span>
-              <b class="text-red-600">{{ formatPrice(cancelPenalty) }} ریال</b>
+              <b class="text-red-600">{{ cancelPenalty != null ? formatPrice(['SEPEHRAN','AIRTOUR'].includes(selectedCancelRow?.provider) ? Math.round(cancelPenalty) : cancelPenalty) + ' ریال' : 'اعلام نشده' }}</b>
             </div>
             <div class="flex flex-wrap justify-between gap-2">
-              <span>مبلغ قابل استرداد:</span>
-              <b class="text-green-600">{{ formatPrice(cancelRefundAmount) }} ریال</b>
+              <span>{{ selectedCancelRow?.provider === 'AIRTOUR' ? 'مبلغ قابل استرداد تخمینی:' : 'مبلغ قابل استرداد:' }}</span>
+              <b class="text-green-600">{{ cancelRefundAmount != null ? formatPrice(['SEPEHRAN','AIRTOUR'].includes(selectedCancelRow?.provider) ? Math.round(cancelRefundAmount) : cancelRefundAmount) + ' ریال' : 'اعلام نشده' }}</b>
             </div>
           </div>
           <p class="mt-4 text-xs leading-6 text-gray-500">
@@ -3679,11 +3740,17 @@
             {{ cancelError }}
           </p>
 
+          <p v-if="selectedCancelRow?.provider === 'SEPEHRAN' && !sepehranCanConfirm(cancelInitialPreview)" class="mt-4 rounded-lg bg-amber-50 p-3 text-xs leading-6 text-amber-800">
+            {{ sepehranConfirmBlockReason(cancelInitialPreview) }}
+          </p>
+          <p v-if="selectedCancelRow?.provider === 'AIRTOUR' && !airtourCanConfirm(cancelInitialPreview)" class="mt-4 rounded-lg bg-amber-50 p-3 text-xs leading-6 text-amber-800">
+            {{ airtourConfirmBlockReason(cancelInitialPreview) }}
+          </p>
           <div class="mt-6 grid grid-cols-2 gap-3">
             <button
               type="button"
               class="rounded-xl bg-red-600 px-3 py-3 text-sm font-bold text-white transition hover:bg-red-700 disabled:opacity-60"
-              :disabled="cancelSubmitting"
+              :disabled="cancelSubmitting || (selectedCancelRow?.provider === 'SEPEHRAN' && !sepehranCanConfirm(cancelInitialPreview)) || (selectedCancelRow?.provider === 'AIRTOUR' && !airtourCanConfirm(cancelInitialPreview))"
               @click="confirmCancelTicket"
             >
               {{
@@ -3704,6 +3771,24 @@
           </div>
         </div>
 
+        <div v-else-if="cancelModalStep === 'refund-confirm'" class="mt-6">
+          <p class="text-center text-sm leading-7 text-gray-700">
+            درخواست کنسلی این بلیت قبلاً در سپهران ثبت شده است. آیا مرحله نهایی استرداد ارسال شود؟
+          </p>
+          <div class="mt-5 space-y-3 rounded-xl bg-gray-50 p-4 text-sm">
+            <div class="flex justify-between gap-4"><span>شماره بلیت:</span><b dir="ltr">{{ selectedCancelRow?.ticketNumber }}</b></div>
+            <div class="flex justify-between gap-4"><span>شناسه درخواست:</span><b dir="ltr">{{ selectedCancelRow?.sepehranPendingRequestId }}</b></div>
+          </div>
+          <div class="mt-6 grid grid-cols-2 gap-3">
+            <button type="button" class="rounded-xl bg-red-600 px-3 py-3 text-sm font-bold text-white disabled:opacity-60"
+              :disabled="cancelSubmitting" @click="confirmSepehranStoredRefund">
+              {{ cancelSubmitting ? 'در حال ارسال درخواست...' : 'تأیید استرداد' }}
+            </button>
+            <button type="button" class="rounded-xl border border-gray-300 px-3 py-3 text-sm font-bold text-gray-600 disabled:opacity-60"
+              :disabled="cancelSubmitting" @click="closeCancelModal">انصراف</button>
+          </div>
+        </div>
+
         <div
           v-else-if="cancelModalStep === 'success'"
           class="mt-7 text-center"
@@ -3716,8 +3801,13 @@
 
           <div class="mt-5 space-y-3 rounded-xl bg-green-50 p-4 text-right text-sm">
             <div class="flex justify-between gap-4">
-              <span>مبلغ قابل استرداد:</span>
-              <b>{{ formatPrice(cancelResult?.providerRefundAmount) }} ریال</b>
+              <span>{{ ['SEPEHRAN','AIRTOUR'].includes(cancelResult?.provider) ? 'مبلغ استرداد محاسبه‌شده:' : 'مبلغ قابل استرداد:' }}</span>
+              <b v-if="['SEPEHRAN','AIRTOUR'].includes(cancelResult?.provider)">{{ cancelResult.calculatedRefundAmount != null ? formatPrice(cancelResult.calculatedRefundAmount) + ' ریال' : 'اعلام نشده' }}</b>
+              <b v-else>{{ formatPrice(cancelResult?.providerRefundAmount) }} ریال</b>
+            </div>
+            <div v-if="['SEPEHRAN','AIRTOUR'].includes(cancelResult?.provider)" class="flex justify-between gap-4">
+              <span>جریمه نهایی:</span>
+              <b>{{ formatPrice(cancelResult.penaltyAmount) }} ریال</b>
             </div>
 
             <div
@@ -3753,12 +3843,12 @@
             </div>
           </div>
 
-          <p
+          <!-- <p
             v-if="cancelResult?.settlementPending"
             class="mt-4 rounded-lg bg-orange-50 p-3 text-sm font-bold text-orange-700"
           >
-            کنسلی ایرلاین انجام شده، اما بخشی از تسویه مالی نیازمند پیگیری است. کنسلی را دوباره اجرا نکنید.
-          </p>
+            {{ ['SEPEHRAN','AIRTOUR'].includes(cancelResult?.provider)}}
+          </p> -->
 
           <button
             type="button"
@@ -3767,6 +3857,12 @@
           >
             بستن
           </button>
+        </div>
+
+        <div v-else-if="cancelModalStep === 'review'" class="mt-7 text-center">
+          <h3 class="text-lg font-black text-amber-700">نتیجه درخواست {{ selectedCancelRow?.provider === 'AIRTOUR' ? 'ایرتور' : 'سپهران' }} نیازمند بررسی است</h3>
+          <p class="mt-4 rounded-lg bg-amber-50 p-4 text-sm leading-7 text-amber-800">{{ cancelError }}</p>
+          <button type="button" class="mt-6 rounded-full bg-[#14179e] px-8 py-3 text-sm font-bold text-white" @click="closeCancelModal">بستن</button>
         </div>
 
         <div
@@ -3935,9 +4031,37 @@
       <p class="mt-4 text-center text-sm leading-7 text-gray-600">لطفاً نوع بلیت مورد نظر خود را انتخاب کنید.</p>
       <div class="mt-5 flex flex-col gap-3">
         <button type="button" class="w-full rounded-xl bg-[#14179e] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#0d107e]" @click="downloadSelectedAhuanTicket">دانلود بلیت آهوان</button>
-        <button type="button" class="w-full rounded-xl border border-[#14179e] bg-white px-4 py-3 text-sm font-bold text-[#14179e] transition hover:bg-blue-50" @click="downloadSelectedAirlineTicket">دانلود بلیت ایرلاین</button>
+        <button type="button" class="w-full rounded-xl border border-[#14179e] bg-white px-4 py-3 text-sm font-bold text-[#14179e] transition hover:bg-blue-50" @click="downloadSelectedAirlineTicket">{{ selectedDownloadTicketRow?.provider === 'SEPEHRAN' ? 'مشاهده اطلاعات بلیت ایرلاین' : 'دانلود بلیت ایرلاین' }}</button>
       </div>
       <button type="button" class="mt-4 w-full rounded-xl px-4 py-2 text-sm text-gray-500 hover:bg-gray-50" @click="closeTicketDownloadModal">انصراف</button>
+    </div>
+  </div>
+</Teleport>
+<Teleport to="body">
+  <div v-if="sepehranAirlineTicketModal" dir="rtl" role="dialog" aria-modal="true"
+    class="fixed inset-0 z-[5100] flex items-center justify-center bg-black/40 p-4"
+    @click.self="closeSepehranAirlineTicketModal">
+    <div class="max-h-[92vh] w-full max-w-[500px] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-gray-100 pb-4">
+        <h2 class="text-lg font-black text-gray-800">اطلاعات بلیت سپهران</h2>
+        <button type="button" aria-label="بستن" class="text-3xl leading-none text-gray-500" @click="closeSepehranAirlineTicketModal">×</button>
+      </div>
+      <p v-if="sepehranAirlineTicketLoading" class="py-8 text-center text-sm text-gray-600">در حال دریافت اطلاعات بلیت...</p>
+      <p v-else-if="sepehranAirlineTicketError" class="mt-5 rounded-xl bg-red-50 p-3 text-sm text-red-600">{{ sepehranAirlineTicketError }}</p>
+      <template v-else-if="sepehranAirlineTicketRow">
+        <dl class="mt-5 space-y-3 rounded-xl bg-gray-50 p-4 text-sm">
+          <div class="flex justify-between gap-3"><dt>مسافر</dt><dd class="font-bold" dir="ltr">{{ sepehranAirlineTicketRow.passengerName }}</dd></div>
+          <div class="flex justify-between gap-3"><dt>مسیر</dt><dd class="font-bold">{{ cancelDisplayCity(sepehranAirlineTicketRow.origin) }} به {{ cancelDisplayCity(sepehranAirlineTicketRow.destination) }}</dd></div>
+          <div class="flex justify-between gap-3"><dt>شماره پرواز</dt><dd dir="ltr" class="font-bold">{{ sepehranAirlineTicketRow.flightNumber }}</dd></div>
+          <div class="flex justify-between gap-3"><dt>تاریخ و ساعت</dt><dd class="font-bold">{{ sepehranAirlineTicketRow.departureDate }} · {{ sepehranAirlineTicketRow.departureTime }}</dd></div>
+          <div class="flex justify-between gap-3"><dt>PNR ایرلاین</dt><dd dir="ltr" class="font-bold">{{ sepehranAirlineTicketRow.pnr }}</dd></div>
+          <div class="flex justify-between gap-3"><dt>شماره بلیت</dt><dd dir="ltr" class="font-bold">{{ sepehranAirlineTicketRow.ticketNumber }}</dd></div>
+          <div class="flex justify-between gap-3"><dt>مبلغ بلیت</dt><dd class="font-bold">{{ formatPrice(sepehranAirlineTicketRow.amount) }} ریال</dd></div>
+          <div class="flex justify-between gap-3"><dt>وضعیت</dt><dd class="font-bold">{{ sepehranAirlineTicketRow.isCancelled ? 'کنسل شده' : sepehranAirlineTicketRow.sepehran.person.ticketStatus }}</dd></div>
+        </dl>
+        <p class="mt-3 text-xs leading-6 text-gray-500">اطلاعات مستقیم وب‌سرویس سپهران؛ فایل رسمی چاپ ایرلاین هنوز متصل نشده است.</p>
+        <button type="button" class="mt-5 w-full rounded-xl bg-[#14179e] px-4 py-3 text-sm font-bold text-white" @click="closeSepehranAirlineTicketModal(); downloadSelectedAhuanTicket()">دانلود بلیت آهوان</button>
+      </template>
     </div>
   </div>
 </Teleport>
@@ -4122,8 +4246,23 @@ function isConfirmedTicket() {
 }
 function handleCancelTicket(row) {
 
-  if (!row?.canCancel || row.isCancelled)
+  if (!row || cancelSubmitting.value || cancellingTicketKey.value || cancelModalOpen.value)
     return
+
+  if(row.provider==='AIRTOUR')return row.canFinalizeAirtourRefund ? confirmAirtourSavedRefund(row) : openAirtourCancelTicket(row)
+
+  if (normalizeFlightProvider(row.provider || row.flight?.flightSupplier) === 'SEPEHRAN' && row.canFinalizeSepehranRefund) {
+    return confirmSepehranSavedRefund(row)
+  }
+  if (normalizeFlightProvider(row.provider || row.flight?.flightSupplier) === 'SEPEHRAN' && row.canResumeSepehranRefund) {
+    return openSepehranRefundConfirmation(row)
+  }
+
+  if(!row.canCancel||row.isCancelled)return
+
+  if (normalizeFlightProvider(row.provider || row.flight?.flightSupplier) === 'SEPEHRAN') {
+    return openSepehranCancelTicket(row)
+  }
 
 
   // بلیت خارجی PARTO
@@ -4360,6 +4499,8 @@ function openOrderDetails(contract) {
 
   selectedContract.value = contract
   detailsModalOpen.value = true
+  void loadSepehranContractTicketInfo(contract)
+  void loadAirtourContractTicketInfo(contract)
 
   if (typeof document !== 'undefined') {
     document.body.style.overflow = 'hidden'
@@ -4368,6 +4509,15 @@ function openOrderDetails(contract) {
 
 function closeOrderDetails() {
   closeTicketDownloadModal()
+  closeSepehranAirlineTicketModal()
+  ++sepehranInfoSequence
+  sepehranInfoLoading.value=false
+  sepehranInfoByFlight.value={}
+  sepehranInfoError.value=''
+  ++airtourInfoSequence
+  airtourInfoLoading.value=false
+  airtourInfoByFlight.value={}
+  airtourInfoError.value=''
   detailsModalOpen.value = false
   selectedContract.value = null
 
@@ -5367,6 +5517,1091 @@ async function confirmBusCancel() {
   } finally { busCancelSubmitting.value = false }
 }
 
+// --- تعامل با وب‌سرویس سپهران ---
+// پس از Cancel معتبر با وضعیت Pending، Refund به‌صورت خودکار ارسال می‌شود.
+const SEPEHRAN_CANCEL_TEST_ENABLED = true
+const SEPEHRAN_ZERO_PENALTY = false // استرداد عادی؛ درخواست معافیت از جریمه نیست
+const SEPEHRAN_API = 'https://api.ahuan.ir/api/Sepehran'
+const sepehranInfoByFlight = ref({})
+const sepehranInfoLoading = ref(false)
+const sepehranInfoError = ref('')
+let sepehranInfoSequence = 0
+const sepehranAirlineTicketModal = ref(false)
+const sepehranAirlineTicketLoading = ref(false)
+const sepehranAirlineTicketError = ref('')
+const sepehranAirlineTicketRow = ref(null)
+let sepehranAirlineTicketSequence = 0
+const sepehranReviewLocks = ref(new Set())
+const sepehranText = value => String(value ?? '').trim()
+const sepehranCode = value => sepehranText(value).toUpperCase()
+const sepehranFlightNumber = value => sepehranText(value).replace(/^0+(?=\d)/, '')
+const sepehranProfileFlightKey = (flight,index) => sepehranText(flight?.id ?? index)
+const isSepehranFlight = flight => normalizeFlightProvider(flight?.flightSupplier || flight?.provider) === 'SEPEHRAN'
+function getSepehranProfileReference(flight) {
+  const doc = readFlightDocument(flight)
+  const refs = [
+    doc.providerPnr, doc.referenceId, doc.issue?.referenceId, doc.issue?.sepehran?.referenceId,
+    doc.issue?.reservationPnr, doc.reserveResponse?.referenceId
+  ].map(sepehranText).filter(Boolean)
+  const fallback = sepehranText(flight?.pnr)
+  const reference = refs[0] || (/^\d+$/.test(fallback) ? fallback : '')
+  if (!/^\d+$/.test(reference) || /^0+$/.test(reference) || refs.some(ref=>ref!==reference))
+    throw new Error('مرجع رزرو سپهران در flightJson معتبر نیست.')
+  return reference
+}
+async function fetchSepehranProfileTicketInfo(reference) {
+  const raw = await $fetch(SEPEHRAN_API + '/ticket-info', {method:'POST',body:{reference}})
+  const data = unwrapApiResponse(raw)
+  if (data?.success !== true || sepehranText(data.reference)!==reference ||
+      sepehranCode(data.currency)!=='IRR' || !Array.isArray(data.flights) || !Array.isArray(data.passengers))
+    throw new Error(data?.message || 'اطلاعات بلیت سپهران معتبر نیست.')
+  return data
+}
+function sepehranProfilePax(type) {
+  const v=sepehranCode(type)
+  if (['AD','ADL','ADT','ADULT','1'].includes(v)) return 'AD'
+  if (['CH','CHD','CHILD','2'].includes(v)) return 'CH'
+  if (['IN','INF','INFANT','3'].includes(v)) return 'IN'
+  return ''
+}
+function getSepehranProfileRoutes(flight, data) {
+  const doc=readFlightDocument(flight)
+  const paired=doc.isRoundTrip===true
+  const expected=[
+    {origin:flight.origin||doc.origin,destination:flight.destination||doc.destination,
+      number:flight.flightNumber||doc.flightNumber,ref:paired?doc.outboundOfferId:doc.meta?.offerId||doc.id},
+    ...(paired?[{origin:doc.returnOrigin,destination:doc.returnDestination,number:doc.returnFlightNumber,ref:doc.returnOfferId}]:[])
+  ]
+  if (data.flights.length!==expected.length) throw new Error('تعداد مسیرهای بلیت سپهران با قرارداد مطابقت ندارد.')
+  return expected.map(route=>{
+    const candidates=data.flights.filter(f=>
+      sepehranCode(f.origin)===sepehranCode(route.origin)&&
+      sepehranCode(f.destination)===sepehranCode(route.destination)&&
+      sepehranFlightNumber(f.flightNumber)===sepehranFlightNumber(route.number)&&
+      (!route.ref||sepehranText(f.refNumber)===sepehranText(route.ref)))
+    if(candidates.length!==1||!sepehranText(candidates[0].refNumber))
+      throw new Error('تطبیق مسیر پرواز سپهران با قرارداد امکان‌پذیر نیست.')
+    return candidates[0]
+  })
+}
+function isSepehranLiveCancelled(person,coupon) {
+  return [person?.ticketStatus,person?.refundStatus,coupon?.ticketStatus,coupon?.status,coupon?.segmentStatus]
+    .map(sepehranCode).some(s=>['REFUNDED','CANCELLED','CANCELED','VOIDED','استرداد شده','لغو شده','کنسل شده','مسترد شده'].includes(s))
+}
+function isSepehranLiveCancellable(person,coupon) {
+  const statuses=[person?.ticketStatus,coupon?.ticketStatus].map(sepehranCode)
+  const closed=[coupon?.usedStatus,coupon?.segmentStatus,coupon?.status].map(sepehranCode)
+  return statuses.some(s=>['CONFIRMED','TICKETED','ISSUED','OPEN FOR USE','OPENFORUSE'].includes(s))&&
+    !isSepehranLiveCancelled(person,coupon)&&
+    !closed.some(s=>['USED','FLOWN','CHECKEDIN','CHECKED IN','CLOSED'].includes(s))
+}
+function getSepehranProfileRows(contract,flight,flightIndex,data) {
+  const doc=readFlightDocument(flight)
+  const reference=getSepehranProfileReference(flight)
+  if(sepehranText(data.reference)!==reference) throw new Error('مرجع بلیت با رزرو مطابقت ندارد.')
+  const routes=getSepehranProfileRoutes(flight,data)
+  const paired=routes.length===2
+  const people=Array.isArray(contract?.contractPassengers)?contract.contractPassengers:[]
+  const seen=new Set()
+  const rows=[]
+  for(const person of data.passengers){
+    const national=sepehranCode(person.nationalCode),passport=sepehranCode(person.passportNumber)
+    const matches=people.filter(p=>national?sepehranCode(p.codeMelli||p.nationalCode)===national:
+      !!passport&&sepehranCode(p.passportNo||p.passportNumber)===passport)
+    if(matches.length!==1||!sepehranProfilePax(person.passengerType)||
+       sepehranProfilePax(matches[0].age)!==sepehranProfilePax(person.passengerType))
+      throw new Error('هویت مسافر سپهران با قرارداد تطبیق ندارد.')
+    const passenger=matches[0]
+    const ticketNumber=sepehranText(person.ticketNumber),pnr=sepehranCode(person.airlinePnr)
+    if(!/^\d+$/.test(ticketNumber)||!pnr||pnr===reference||!Array.isArray(data.airlinePnrs)||
+       !data.airlinePnrs.map(sepehranCode).includes(pnr)||
+       !Array.isArray(person.coupons)||person.coupons.length!==1)
+      throw new Error('شماره بلیت، PNR ایرلاین یا کوپن سپهران معتبر نیست.')
+    const coupon=person.coupons[0]
+    const routeIndex=routes.findIndex(route=>sepehranText(route.refNumber)===sepehranText(coupon.flightSegmentRef)&&
+      sepehranCode(route.origin)===sepehranCode(coupon.origin)&&
+      sepehranCode(route.destination)===sepehranCode(coupon.destination)&&
+      sepehranFlightNumber(route.flightNumber)===sepehranFlightNumber(coupon.flightNumber))
+    if(routeIndex<0) throw new Error('کوپن بلیت با مسیر سپهران مطابقت ندارد.')
+    const route=routes[routeIndex]
+    const directions=paired?[routeIndex===0?'go':'ret']:
+      ['go','ret'].filter(d=>sepehranText(passenger[d+'TicketNumber'])===ticketNumber||
+        [reference,pnr].includes(sepehranCode(passenger[d+'TicketPNR'])))
+    if(directions.length!==1) throw new Error('جهت بلیت سپهران در قرارداد مشخص نیست.')
+    const direction=directions[0]
+    const savedTicket=sepehranText(passenger[direction+'TicketNumber'])
+    const savedPnr=sepehranCode(passenger[direction+'TicketPNR'])
+    if((savedTicket&&savedTicket!==ticketNumber)||(savedPnr&&![reference,pnr].includes(savedPnr)))
+      throw new Error('شماره بلیت یا PNR مسافر با قرارداد مطابقت ندارد.')
+    const issued=doc.issue?.passengerTickets||doc.issue?.sepehran?.passengerTickets
+    if(Array.isArray(issued)&&issued.length){
+      const recorded=issued.filter(t=>String(t.passengerId)===String(passenger.id)&&t.direction===direction)
+      if(recorded.length!==1||sepehranText(recorded[0].ticketNumber)!==ticketNumber||
+         sepehranCode(recorded[0].airlinePnr)!==pnr)
+        throw new Error('بلیت با اطلاعات صدور ذخیره‌شده مطابقت ندارد.')
+    }
+    const key='SEPEHRAN-'+reference+'-'+ticketNumber+'-'+sepehranText(route.refNumber)
+    if(seen.has(key)||rows.some(r=>r.ticketNumber===ticketNumber||
+      (r.direction===direction&&String(r.passenger.id)===String(passenger.id))))
+      throw new Error('بلیت تکراری در پاسخ سپهران وجود دارد.')
+    seen.add(key)
+    const cancellation=getTicketCancellation(flight,ticketNumber)
+    const cancellationStatus=isSepehranStoredCancelTypeRejection(cancellation,reference,ticketNumber,pnr)
+      ?'failed':sepehranText(cancellation?.status).toLowerCase()
+    const refundIdentity={ticketNumber,pnr,sepehran:{reference,segmentRef:sepehranText(route.refNumber)}}
+    const pendingRefund=getSepehranPendingRefundRecord(cancellation,refundIdentity)
+    const confirmedRefund=getSepehranStoredSuccessfulRefund(cancellation,refundIdentity)
+    const locked=['processing','provider-review','provider-cancelled','settlement-pending','success','manual-review'].includes(cancellationStatus)||
+      sepehranReviewLocks.value.has(key)
+    const cancelled=!!confirmedRefund||isSepehranLiveCancelled(person,coupon)||isCancelledTicketStatus(passenger[direction+'TicketStatus'])||
+      ['success','provider-cancelled','settlement-pending'].includes(cancellationStatus)
+    const departure=sepehranText(route.departureDateTime).replace(' ','T')
+    const date=departure.slice(0,10),time=departure.slice(11,16)
+    const departureMs=Date.parse(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(departure)&&!/[zZ]|[+-]\d{2}:\d{2}$/.test(departure)?departure+'+03:30':departure)
+    const amount=person.totalPrice==null||person.totalPrice===''?NaN:Number(person.totalPrice)
+    if(!Number.isFinite(amount)||amount<0||!Number.isFinite(departureMs))
+      throw new Error('مبلغ یا تاریخ بلیت سپهران معتبر نیست.')
+    rows.push({
+      key,flight,passenger,flightIndex:direction==='go'?0:1,contractFlightIndex:flightIndex,direction,
+      passengerName:getPassengerFullName(passenger),passengerType:getPassengerTypeTitle(passenger.age),
+      origin:route.origin,destination:route.destination,departureDate:formatContractDate(date),departureTime:time,
+      flightNumber:sepehranText(route.flightNumber),flightType:flight.charterFlight?'چارتر':'سیستمی',
+      airlineName:flight.airlineNameFarsi||flight.airlineName||'سپهران',airlineCode:sepehranCode(route.airlineCode||'IS'),
+      amount,ticketNumber,pnr,provider:'SEPEHRAN',canDownload:true,cancellation,cancellationStatus,
+      isCancelled:cancelled,canCancel:!cancelled&&!locked&&departureMs>Date.now()&&isSepehranLiveCancellable(person,coupon),
+      canResumeSepehranRefund:!!pendingRefund&&!cancelled&&!sepehranReviewLocks.value.has(key),
+      canFinalizeSepehranRefund:!!confirmedRefund&&!sepehranReviewLocks.value.has(key),
+      sepehranPendingRequestId:pendingRefund?.requestId||'',
+      // شماره کوپن در نمونه ticket-info واقعاً null بوده؛ عدد فرضی تولید نمی‌کنیم.
+      sepehran:{reference,segmentRef:sepehranText(route.refNumber),couponNumber:sepehranText(coupon.couponNumber),
+        itemReference:reference,person,coupon,route}
+    })
+  }
+  return rows.sort((a,b)=>a.flightIndex-b.flightIndex||people.indexOf(a.passenger)-people.indexOf(b.passenger))
+}
+async function loadSepehranContractTicketInfo(contract) {
+  const seq=++sepehranInfoSequence
+  sepehranInfoByFlight.value={}
+  sepehranInfoError.value=''
+  const flights=Array.isArray(contract?.contractFlights)?contract.contractFlights:[]
+  const selected=flights.map((flight,index)=>({flight,index})).filter(x=>isSepehranFlight(x.flight))
+  sepehranInfoLoading.value=selected.length>0
+  if(!selected.length)return
+  const seen=new Map()
+  const results=await Promise.allSettled(selected.map(async ({flight,index})=>{
+    const reference=getSepehranProfileReference(flight)
+    if(seen.has(reference))return null // یک رزرو Pair یک درخواست دارد
+    const request=fetchSepehranProfileTicketInfo(reference)
+    seen.set(reference,request)
+    const data=await request
+    // قبل از ورود به جدول، پاسخ واقعی با قرارداد تطبیق داده می‌شود.
+    getSepehranProfileRows(contract,flight,index,data)
+    return {key:sepehranProfileFlightKey(flight,index),data}
+  }))
+  if(seq!==sepehranInfoSequence)return
+  const data={}
+  for(const result of results){
+    if(result.status==='fulfilled'&&result.value)data[result.value.key]=result.value.data
+    else if(result.status==='rejected')sepehranInfoError.value='دریافت اطلاعات بعضی بلیت‌های سپهران ناموفق بود. دوباره تلاش کنید.'
+  }
+  sepehranInfoByFlight.value=data
+  sepehranInfoLoading.value=false
+}
+async function refreshSepehranProfileRow(row,contract) {
+  if(!row?.sepehran||!contract) throw new Error('اطلاعات بلیت سپهران موجود نیست.')
+  const flights=Array.isArray(contract.contractFlights)?contract.contractFlights:[]
+  const index=flights.findIndex(f=>f===row.flight||(f.id!=null&&String(f.id)===String(row.flight?.id)))
+  if(index<0)throw new Error('پرواز در قرارداد پیدا نشد.')
+  const flight=flights[index]
+  const reference=getSepehranProfileReference(flight)
+  const data=await fetchSepehranProfileTicketInfo(reference)
+  const live=getSepehranProfileRows(contract,flight,index,data).filter(r=>
+    r.ticketNumber===row.ticketNumber&&r.pnr===row.pnr&&r.sepehran.segmentRef===row.sepehran.segmentRef&&
+    String(r.passenger.id)===String(row.passenger.id))
+  if(live.length!==1)throw new Error('بلیت انتخاب‌شده با پاسخ جدید سپهران مطابقت ندارد.')
+  return live[0]
+}
+function buildSepehranPenaltyPayload(row) {
+  const info=row?.sepehran
+  if(!/^\d+$/.test(sepehranText(info?.reference))||!row.pnr||!row.ticketNumber)
+    throw new Error('اطلاعات مرجع رزرو یا بلیت برای استعلام جریمه ناقص است.')
+  // items.reference مرجع رزرو TicketInfo است؛ نه flightSegmentRef.
+  const reference=sepehranText(info.reference)
+  return {reference,pnr:row.pnr,items:[{
+    ticketNumber:row.ticketNumber,couponNumber:info.couponNumber,reference,
+    zeroPenalty:SEPEHRAN_ZERO_PENALTY
+  }]}
+}
+function buildSepehranCancelPayload(row) {
+  return {reference:row.sepehran.reference,pnr:[row.pnr],tickets:[row.ticketNumber],type:''}
+}
+// پاسخ قطعی 10244: درخواست به علت نوع نامعتبر رد شده و هیچ بلیتی کنسل نشده است.
+// فقط همین نمونه تأییدشده برای باز کردن قفل تلاش مجدد قابل استفاده است.
+function isSepehranRejectedCancelType(data,ticketNumber,pnr) {
+  return sepehranCode(data?.status)==='FAILED'&&
+    sepehranCode(data?.statusCode)==='ERROR'&&
+    sepehranText(data?.errorCode)==='10244'&&
+    sepehranCode(data?.message||data?.statusMessage)==='INVALID CANCEL TYPE'&&
+    sepehranText(data?.ticketNumber)===ticketNumber&&sepehranCode(data?.pnr)===pnr&&
+    Array.isArray(data?.cancelledTickets)&&data.cancelledTickets.length===0&&
+    data.requestId===''&&data.cancelationDate===null&&data.refundAmount===null
+}
+function isSepehranStoredCancelTypeRejection(cancellation,reference,ticketNumber,pnr) {
+  const result=cancellation?.providerResult
+  return sepehranCode(cancellation?.provider)==='SEPEHRAN'&&
+    ['provider-review','failed'].includes(sepehranText(cancellation?.status).toLowerCase())&&
+    ['cancel-response','cancel-rejected'].includes(result?.stage)&&
+    sepehranText(result.reference)===reference&&sepehranText(result.ticketNumber)===ticketNumber&&
+    sepehranCode(result.pnr)===pnr&&
+    isSepehranRejectedCancelType(result.cancelResponse,ticketNumber,pnr)
+}
+function readSepehranMoney(value) {
+  if(value==null||value===''||typeof value==='boolean'||!Number.isFinite(Number(value))||Number(value)<0)return null
+  return Number(value)
+}
+// فیلدهای واقعی Penalty: successful, errorMessage, totalPenalty, totalRefund.
+// چون فقط یک بلیت در items ارسال می‌شود، مبالغ کل همین استعلام مربوط به همان بلیت‌اند.
+function parseSepehranPenaltyResponse(raw) {
+  const data=unwrapApiResponse(raw)
+  if(data?.successful!==true)
+    throw new Error(sepehranText(data?.errorMessage)||'استعلام جریمه سپهران ناموفق بود.')
+  if(sepehranCode(data.currency)!=='IRR')
+    throw new Error('واحد پول جریمه سپهران معتبر نیست.')
+  const readTotal=value=>typeof value==='number'||(typeof value==='string'&&value.trim()!=='')
+    ?readSepehranMoney(value):null
+  const penaltyAmount=readTotal(data.totalPenalty)
+  const providerRefundAmount=readTotal(data.totalRefund)
+  if(penaltyAmount===null)throw new Error('مبلغ جریمه (totalPenalty) در پاسخ سپهران معتبر نیست.')
+  // اگر مبلغ استرداد null باشد، مقدار فرضی یا صفر تولید نمی‌شود.
+  return {provider:'SEPEHRAN',penaltyAmount,providerRefundAmount,
+    totalFare:readTotal(data.totalFare),totalTax:readTotal(data.totalTax),
+    isEstimate:data.isEstimate===true,quotedAt:data.quotedAt??null,
+    penalties:Array.isArray(data.penalties)?data.penalties:[],response:data}
+}
+// پنالتی باید دقیقاً متعلق به بلیت و مسیر انتخاب‌شده باشد.
+function validateSepehranPenaltyForRow(preview, row) {
+  const items=preview.penalties
+  if(items.length!==1)throw new Error('تعداد ردیف‌های جریمه با بلیت انتخاب‌شده مطابقت ندارد.')
+  const item=items[0],info=row.sepehran
+  if(sepehranText(item?.ticketNumber)!==row.ticketNumber||
+    sepehranText(item?.reference)!==info.reference||
+    sepehranCode(item?.pnr)!==row.pnr||
+    sepehranText(item?.flightRef)!==info.segmentRef||
+    sepehranText(item?.couponNumber)!==info.couponNumber||
+    sepehranCode(item?.origin)!==sepehranCode(row.origin)||
+    sepehranCode(item?.destination)!==sepehranCode(row.destination)||
+    sepehranFlightNumber(item?.flightNumber)!==sepehranFlightNumber(row.flightNumber)||
+    sepehranCode(item?.currency)!=='IRR'||
+    !sepehranProfilePax(item?.passengerType)||
+    sepehranProfilePax(item?.passengerType)!==sepehranProfilePax(row.passenger.age))
+    throw new Error('اطلاعات پنالتی با بلیت انتخاب‌شده مطابقت ندارد.')
+  const sameMoney=(a,b)=>a!==null&&b!==null&&Math.abs(a-b)<0.000001
+  if(!sameMoney(readSepehranMoney(item.penalty),preview.penaltyAmount)||
+    !sameMoney(readSepehranMoney(item.refundAmount),preview.providerRefundAmount))
+    throw new Error('مبالغ جریمه و استرداد با جزئیات پنالتی مطابقت ندارد.')
+  const eligible=item.isRefundable===true&&item.isCheckedIn===false&&item.isOnlineCheckedIn===false
+  return {...preview,eligible,eligibilityMessage:eligible?'':sepehranText(item.message)||'طبق استعلام سپهران، امکان استرداد این بلیت تأیید نشده است.'}
+}
+async function fetchSepehranCancellationPreview(row) {
+  const live=await refreshSepehranProfileRow(row,selectedContract.value)
+  if(!live.canCancel)throw new Error('این بلیت در وضعیت قابل کنسلی قرار ندارد.')
+  const payload=buildSepehranPenaltyPayload(live)
+  const response=await $fetch(SEPEHRAN_API+'/penalty',{method:'POST',body:payload})
+  const preview=validateSepehranPenaltyForRow(parseSepehranPenaltyResponse(response),live)
+  return {...preview,row:live,payload}
+}
+// ساختار واقعی Cancel: Pending / process، بدون خطا و با requestId معتبر.
+function parseSepehranCancelResponse(raw,row) {
+  const data=unwrapApiResponse(raw)
+  const requestId=sepehranText(data?.requestId)
+  if(sepehranCode(data?.status)!=='PENDING'||sepehranCode(data?.statusCode)!=='PROCESS'||
+    sepehranText(data?.errorCode)!==''||!requestId||
+    sepehranCode(data?.currency)!=='IRR'||!row||
+    sepehranCode(data?.pnr)!==row.pnr||sepehranText(data?.ticketNumber)!==row.ticketNumber||
+    !Array.isArray(data?.cancelledTickets)||data.cancelledTickets.length!==0||
+    data.cancelationDate!==null||data.refundAmount!==null)
+    throw new Error(sepehranText(data?.message||data?.statusMessage)||'نتیجه Cancel یا requestId برای ارسال Refund معتبر نیست.')
+  return {requestId,response:data}
+}
+// فقط Cancel ثبت‌شده‌ای که Refund آن هنوز ارسال نشده قابل ادامه است.
+function getSepehranPendingRefundRecord(cancellation,row) {
+  const result=cancellation?.providerResult
+  if(sepehranCode(cancellation?.provider)!=='SEPEHRAN'||cancellation?.status!=='provider-review'||
+    !['cancel-response','cancel-request-id'].includes(result?.stage)||
+    result.refundAttemptedAt||result.refundResponse!=null||
+    sepehranText(result.reference)!==row.sepehran.reference||
+    sepehranText(result.ticketNumber)!==row.ticketNumber||sepehranCode(result.pnr)!==row.pnr||
+    sepehranText(result.segmentRef)!==row.sepehran.segmentRef)return null
+  try{
+    const pending=parseSepehranCancelResponse(result.cancelResponse,row)
+    if(result.requestId!=null&&sepehranText(result.requestId)!==pending.requestId)return null
+    return {...result,requestId:pending.requestId}
+  }catch{return null}
+}
+// ساختار قطعی Refund: موفقیت کل درخواست و موفقیت همان شماره بلیت.
+function parseSepehranRefundResponse(raw,row) {
+  const data=unwrapApiResponse(raw)
+  if(data?.success!==true||sepehranCode(data?.statusCode)!=='SUCCESS'||
+    sepehranText(data?.errorCode)!==''||sepehranCode(data?.currency)!=='IRR'||
+    !Array.isArray(data?.refunds)||data.refunds.length!==1)
+    throw new Error(sepehranText(data?.message)||'موفقیت Refund تأیید نشد.')
+  const item=data.refunds[0]
+  const penalty=readSepehranMoney(item?.penalty),totalPenalty=readSepehranMoney(data.totalPenalty)
+  if(sepehranText(item?.ticketNumber)!==row.ticketNumber||item?.isSuccess!==true||
+    sepehranCode(item?.statusCode)!=='SUCCESS'||!Number.isSafeInteger(penalty)||
+    !Number.isSafeInteger(totalPenalty)||penalty!==totalPenalty)
+    throw new Error('موفقیت و جریمه Refund با بلیت انتخاب‌شده مطابقت ندارد.')
+  return {penaltyAmount:penalty,response:data}
+}
+function getSepehranStoredSuccessfulRefund(cancellation,row) {
+  const result=cancellation?.providerResult
+  if(sepehranCode(cancellation?.provider)!=='SEPEHRAN'||cancellation?.status!=='provider-review'||
+    !['refund-response','refund-response-parsed','refund-confirmed','finalize-sent'].includes(result?.stage)||
+    sepehranText(result.reference)!==row.sepehran.reference||
+    sepehranText(result.ticketNumber)!==row.ticketNumber||sepehranCode(result.pnr)!==row.pnr||
+    sepehranText(result.segmentRef)!==row.sepehran.segmentRef)return null
+  try{
+    const pending=parseSepehranCancelResponse(result.cancelResponse,row)
+    if(sepehranText(result.requestId)!==pending.requestId)return null
+    const refund=parseSepehranRefundResponse(result.refundResponse,row)
+    return {...result,requestId:pending.requestId,penaltyAmount:refund.penaltyAmount}
+  }catch{return null}
+}
+// Refund مبلغ نهایی استرداد را ندارد. مبلغ محاسبه‌شده صرفاً برای ثبت و نمایش است.
+function getSepehranCalculatedRefundAmount(row,record,penaltyAmount){
+  const quote=record.finalPenaltyResponse||record.penaltyResponse
+  const item=Array.isArray(quote?.penalties)&&quote.penalties.length===1?quote.penalties[0]:null
+  if(!item||sepehranText(item.ticketNumber)!==row.ticketNumber||
+    sepehranText(item.reference)!==row.sepehran.reference||sepehranCode(item.pnr)!==row.pnr||
+    sepehranText(item.flightRef)!==row.sepehran.segmentRef)return null
+  const amount=readSepehranMoney(row.amount)
+  const total=readSepehranMoney(item.total)
+  const fare=readSepehranMoney(quote.totalFare),tax=readSepehranMoney(quote.totalTax)
+  if(!Number.isSafeInteger(amount)||penaltyAmount>amount||
+    (total!=null&&total!==amount)||(fare!=null&&tax!=null&&fare+tax!==amount)||
+    (total==null&&(fare==null||tax==null)))return null
+  return amount-penaltyAmount
+}
+// Pair سپهران/ایرتور ممکن است فقط یک contractFlight داشته باشد ولی دو مسیر دارد.
+function areAllSepehranContractTicketsCancelled(contract,row){
+  const flights=contract?.contractFlights,passengers=contract?.contractPassengers
+  if(!Array.isArray(flights)||!flights.length||!Array.isArray(passengers)||!passengers.length)return false
+  const paired=flights.some(f=>{
+    const d=readFlightDocument(f)
+    return d.isRoundTrip===true||!!(d.returnOrigin&&d.returnDestination&&d.returnFlightNumber)
+  })
+  const directions=flights.length>1||paired?['go','ret']:[row.direction]
+  return directions.every(d=>['go','ret'].includes(d)&&passengers.every(p=>isCancelledTicketStatus(p[d+'TicketStatus'])))
+}
+function sepehranConfirmBlockReason(preview) {
+  if(!SEPEHRAN_CANCEL_TEST_ENABLED)return 'ارسال کنسلی سپهران غیرفعال است.'
+  if(preview?.provider!=='SEPEHRAN'||preview.eligible!==true)
+    return preview?.eligibilityMessage||'قابلیت استرداد بلیت تأیید نشده است.'
+  if(preview.penaltyAmount==null||preview.providerRefundAmount==null)
+    return 'مبالغ استعلام کامل نیست.'
+  return ''
+}
+function sepehranCanConfirm(preview) {
+  return !sepehranConfirmBlockReason(preview)
+}
+async function openSepehranCancelTicket(row) {
+  if(!row?.canCancel||cancelSubmitting.value||cancellingTicketKey.value||cancelModalOpen.value)return
+  const contract=selectedContract.value
+  cancellingTicketKey.value=row.key
+  selectedCancelRow.value=row
+  cancelInitialPreview.value=null
+  cancelResult.value=null
+  cancelError.value=''
+  cancelPenalty.value=null
+  cancelRefundAmount.value=null
+  cancelModalStep.value='loading'
+  cancelModalOpen.value=true
+  try{
+    const preview=await fetchSepehranCancellationPreview(row)
+    if(selectedContract.value!==contract)throw new Error('قرارداد انتخاب‌شده تغییر کرده است.')
+    selectedCancelRow.value=preview.row
+    cancelPenalty.value=preview.penaltyAmount
+    cancelRefundAmount.value=preview.providerRefundAmount
+    cancelInitialPreview.value=preview
+    cancelModalStep.value='confirm'
+  }catch(error){
+    cancelError.value=getApiErrorMessage(error,'دریافت جریمه سپهران ناموفق بود.')
+    cancelModalStep.value='error'
+  }finally{cancellingTicketKey.value=''}
+}
+async function saveSepehranCancellationReview(contract,row,record,error='',status='provider-review'){
+  // search-user این دو فیلد را bool برمی‌گرداند؛ DTO متد Update عدد می‌خواهد.
+  // در این مرحله صرفاً flightJson را ثبت می‌کنیم، بدون کاهش load.
+  // ابتدا روی کپی پرواز تغییر می‌دهیم تا در صورت 400، بلیت اشتباهاً قفل نشود.
+  const draftFlight={...row.flight}
+  setTicketCancellationState({row:{...row,flight:draftFlight},status,
+    provider:'SEPEHRAN',providerResult:record,error})
+  const payload={...contract,reduceFlightLoad:0,reduceHotelLoad:0,
+    contractFlights:contract.contractFlights.map(f=>String(f.id)===String(draftFlight.id)?draftFlight:f)}
+  const response=await $fetch('https://api.ahuan.ir/api/Contract/update',{
+    method:'PUT',body:payload,headers:{'Content-Type':'application/json'},retry:0
+  })
+  let saved=unwrapApiResponse(response)
+  const findSavedFlight=value=>value?.contractFlights?.find(f=>String(f.id)===String(row.flight.id))
+  const isSaved=value=>{
+    const flight=findSavedFlight(value)
+    const state=flight?getTicketCancellation(flight,row.ticketNumber):null
+    return String(value?.id)===String(contract.id)&&state?.status===status&&
+      state?.providerResult?.stage===record.stage&&
+      sepehranText(state.providerResult.reference)===record.reference&&
+      sepehranCode(state.providerResult.pnr)===record.pnr&&
+      sepehranText(state.providerResult.ticketNumber)===record.ticketNumber&&
+      (record.requestId==null||sepehranText(state.providerResult.requestId)===record.requestId)
+  }
+  // بعضی پاسخ‌های Update فقط موفقیت را برمی‌گردانند؛ در این صورت از سرور بررسی می‌کنیم.
+  if(!isSaved(saved)){
+    saved=unwrapApiResponse(await $fetch(
+      'https://api.ahuan.ir/api/Contract/'+encodeURIComponent(String(contract.id)),{method:'GET'}))
+  }
+  if(!isSaved(saved))throw new Error('ثبت وضعیت پیگیری کنسلی در قرارداد تأیید نشد.')
+  row.flight.flightJson=findSavedFlight(saved).flightJson
+}
+// بعد از موفقیت قطعی Refund، فقط بلیت/قرارداد را به‌روزرسانی می‌کنیم.
+// هیچ متد بانک، سفرکارت یا تسویه مالی از این مسیر اجرا نمی‌شود.
+async function finalizeSepehranRefundContract(contract,row,record){
+  const refund=parseSepehranRefundResponse(record.refundResponse,row)
+  const pending=parseSepehranCancelResponse(record.cancelResponse,row)
+  if(sepehranText(record.requestId)!==pending.requestId)throw new Error('شناسه Refund معتبر نیست.')
+  const fresh=unwrapApiResponse(await $fetch(
+    'https://api.ahuan.ir/api/Contract/'+encodeURIComponent(String(contract.id)),{method:'GET'}))
+  if(String(fresh?.id)!==String(contract.id)||!Array.isArray(fresh.contractFlights)||!Array.isArray(fresh.contractPassengers))
+    throw new Error('قرارداد معتبر دریافت نشد.')
+  const flight=fresh.contractFlights.find(f=>String(f.id)===String(row.flight.id))
+  if(!flight||getSepehranProfileReference(flight)!==row.sepehran.reference)
+    throw new Error('پرواز قرارداد با رزرو سپهران مطابقت ندارد.')
+  const stored=getTicketCancellation(flight,row.ticketNumber)
+  const storedRecord=getSepehranStoredSuccessfulRefund(stored,row)
+  if(!storedRecord||storedRecord.requestId!==record.requestId||storedRecord.penaltyAmount!==refund.penaltyAmount)
+    throw new Error('پاسخ موفق Refund ذخیره‌شده برای این بلیت تأیید نشد.')
+  const draft=JSON.parse(JSON.stringify(fresh))
+  const draftFlight=draft.contractFlights.find(f=>String(f.id)===String(row.flight.id))
+  const passenger=draft.contractPassengers.find(p=>String(p.id)===String(row.passenger.id))
+  const direction=row.direction
+  if(!passenger||!['go','ret'].includes(direction)||
+    (sepehranText(passenger[direction+'TicketNumber'])!==''&&sepehranText(passenger[direction+'TicketNumber'])!==row.ticketNumber))
+    throw new Error('شماره بلیت مسافر قرارداد معتبر نیست.')
+  const amount=getSepehranCalculatedRefundAmount(row,record,refund.penaltyAmount)
+  const finalRecord={...storedRecord,...record,stage:'completed',penaltyAmount:refund.penaltyAmount,
+    providerRefundAmount:null,calculatedRefundAmount:amount,
+    refundAmountSource:amount==null?null:'ticket-total-minus-confirmed-penalty',
+    settlementStatus:'pending-manual',completedAt:new Date().toISOString()}
+  const documentValue=readFlightDocument(draftFlight)
+  upsertCancellation(documentValue,{
+    ticketNumber:row.ticketNumber,passengerId:passenger.id,passengerName:row.passengerName,
+    provider:'SEPEHRAN',status:'success',providerStatus:'REFUND SUCCESS',
+    pnr:row.pnr,origin:row.origin,destination:row.destination,
+    penaltyAmount:refund.penaltyAmount,providerRefundAmount:null,calculatedRefundAmount:amount,
+    refundAmountSource:finalRecord.refundAmountSource,settlementStatus:'pending-manual',
+    providerResult:finalRecord,error:'',completedAt:finalRecord.completedAt,updatedAt:finalRecord.completedAt
+  })
+  writeFlightDocument(draftFlight,documentValue)
+  passenger[direction+'TicketStatus']='cancel'
+  // بدون کاهش مجدد ظرفیت در قرارداد؛ تأمین‌کننده قبلاً کنسلی را انجام داده است.
+  draft.reduceFlightLoad=0
+  draft.reduceHotelLoad=0
+  if(areAllSepehranContractTicketsCancelled(draft,row)){
+    draft.ticketStatus='cancel'
+    draft.confirmStatus='cancel'
+  }
+  const isFinalized=value=>{
+    const f=value?.contractFlights?.find(f=>String(f.id)===String(row.flight.id))
+    const p=value?.contractPassengers?.find(p=>String(p.id)===String(row.passenger.id))
+    const state=f?getTicketCancellation(f,row.ticketNumber):null
+    return String(value?.id)===String(draft.id)&&state?.status==='success'&&
+      state?.providerResult?.stage==='completed'&&sepehranText(state.providerResult.requestId)===record.requestId&&
+      state?.penaltyAmount===refund.penaltyAmount&&isCancelledTicketStatus(p?.[direction+'TicketStatus'])&&
+      sepehranText(value.ticketStatus)===sepehranText(draft.ticketStatus)&&
+      sepehranText(value.confirmStatus)===sepehranText(draft.confirmStatus)
+  }
+  // اگر PUT نهایی نتیجه نامشخص داشت، رکورد قبل از آن را بازنویسی نمی‌کنیم؛
+  // پاسخ Refund موفق قبلاً ثبت شده و پس از Refresh می‌توان فقط ثبت قرارداد را ادامه داد.
+  record.stage='finalize-sent'
+  let saved=unwrapApiResponse(await $fetch('https://api.ahuan.ir/api/Contract/update',{
+    method:'PUT',body:draft,headers:{'Content-Type':'application/json'},retry:0
+  }))
+  if(!isFinalized(saved))saved=unwrapApiResponse(await $fetch(
+    'https://api.ahuan.ir/api/Contract/'+encodeURIComponent(String(contract.id)),{method:'GET'}))
+  if(!isFinalized(saved))throw new Error('ثبت نهایی وضعیت کنسلی در قرارداد تأیید نشد.')
+  selectedContract.value=saved
+  const index=contracts.value.findIndex(c=>String(c.id)===String(saved.id))
+  if(index>=0)contracts.value.splice(index,1,saved)
+  cancelResult.value={provider:'SEPEHRAN',penaltyAmount:refund.penaltyAmount,providerRefundAmount:null,
+    calculatedRefundAmount:amount,settlementPending:true}
+  cancelError.value=''
+  cancelModalStep.value='success'
+}
+// اگر پاسخ موفق Refund در نسخه قبل ذخیره شده ولی وضعیت قرارداد هنوز ثبت نشده باشد،
+// این دکمه فقط به‌روزرسانی قرارداد را انجام می‌دهد؛ Cancel/Refund تکرار نمی‌شود.
+async function confirmSepehranSavedRefund(row){
+  const contract=selectedContract.value
+  if(!row?.canFinalizeSepehranRefund||!contract||cancelSubmitting.value||cancelModalOpen.value)return
+  const record=getSepehranStoredSuccessfulRefund(getTicketCancellation(row.flight,row.ticketNumber),row)
+  if(!record)return
+  cancelSubmitting.value=true
+  selectedCancelRow.value=row
+  cancelError.value=''
+  cancelResult.value=null
+  cancelModalStep.value='loading'
+  cancelModalOpen.value=true
+  try{await finalizeSepehranRefundContract(contract,row,record)}
+  catch(error){
+    cancelError.value='Refund قبلاً موفق بوده است، اما ثبت قرارداد تأیید نشد. '+getApiErrorMessage(error,'نیازمند پیگیری')
+    cancelModalStep.value='review'
+  }finally{cancelSubmitting.value=false}
+}
+// ثبت مرحله قبل از Refund ضروری است تا کلیک/Refresh باعث استرداد تکراری نشود.
+async function sendSepehranRefundForPendingCancel(contract,row,record,saveReview) {
+  const result=parseSepehranCancelResponse(record.cancelResponse,row)
+  if(record.requestId!=null&&sepehranText(record.requestId)!==result.requestId)
+    throw new Error('شناسه درخواست استرداد با پاسخ کنسلی مطابقت ندارد.')
+  record.requestId=result.requestId
+  record.stage='cancel-request-id'
+  await saveReview()
+  record.stage='refund-sent'
+  record.refundAttemptedAt=new Date().toISOString()
+  await saveReview()
+  const refundRaw=await $fetch(SEPEHRAN_API+'/refund',{
+    method:'POST',body:{requestId:result.requestId},retry:0
+  })
+  record.refundResponse=unwrapApiResponse(refundRaw)
+  record.stage='refund-response'
+  await saveReview()
+  // فقط موفقیت صریح همان شماره بلیت اجازه ثبت نهایی کنسلی را می‌دهد.
+  await finalizeSepehranRefundContract(contract,row,record)
+}
+function openSepehranRefundConfirmation(row){
+  if(!row?.canResumeSepehranRefund||cancelSubmitting.value||cancelModalOpen.value)return
+  selectedCancelRow.value=row
+  cancelInitialPreview.value=null
+  cancelResult.value=null
+  cancelError.value=''
+  cancelPenalty.value=null
+  cancelRefundAmount.value=null
+  cancelModalStep.value='refund-confirm'
+  cancelModalOpen.value=true
+}
+// ادامه استرداد درخواست‌های Pending ثبت‌شده در نسخه قبل، بدون ارسال مجدد Cancel.
+async function confirmSepehranStoredRefund(){
+  const row=selectedCancelRow.value,contract=selectedContract.value
+  if(cancelSubmitting.value||!row?.canResumeSepehranRefund||!contract||
+    cancelModalStep.value!=='refund-confirm'||sepehranReviewLocks.value.has(row.key))return
+  cancelSubmitting.value=true
+  cancelError.value=''
+  let record=null,liveRow=null,freshContract=null
+  const lock=()=>{const keys=new Set(sepehranReviewLocks.value);keys.add(row.key);sepehranReviewLocks.value=keys}
+  try{
+    // وضعیت ثبت‌شده روی سرور را مجدداً می‌خوانیم، نه وضعیت قدیمی جدول.
+    freshContract=unwrapApiResponse(await $fetch(
+      'https://api.ahuan.ir/api/Contract/'+encodeURIComponent(String(contract.id)),{method:'GET'}))
+    if(String(freshContract?.id)!==String(contract.id))throw new Error('قرارداد معتبر دریافت نشد.')
+    const flight=freshContract.contractFlights?.find(f=>String(f.id)===String(row.flight.id))
+    if(!flight||getSepehranProfileReference(flight)!==row.sepehran.reference)
+      throw new Error('مرجع رزرو سپهران با قرارداد مطابقت ندارد.')
+    liveRow={...row,flight}
+    record=getSepehranPendingRefundRecord(getTicketCancellation(flight,row.ticketNumber),liveRow)
+    if(!record||record.requestId!==row.sepehranPendingRequestId)
+      throw new Error('درخواست استرداد قبلاً پردازش شده یا شناسه آن معتبر نیست؛ Refund تکرار نشد.')
+    // پیش از ادامه Pending، وضعیت زنده را هم بررسی کن؛ ممکن است قبلاً خارج از این صفحه Refund شده باشد.
+    const live=await refreshSepehranProfileRow(liveRow,freshContract)
+    if(live.isCancelled||!live.canResumeSepehranRefund)
+      throw new Error('بلیت دیگر در وضعیت قابل ادامه استرداد نیست؛ Refund تکرار نشد.')
+    if(selectedContract.value!==contract)throw new Error('قرارداد انتخاب‌شده تغییر کرده است.')
+    lock()
+    await sendSepehranRefundForPendingCancel(freshContract,liveRow,record,(error='')=>saveSepehranCancellationReview(freshContract,liveRow,record,error))
+  }catch(error){
+    if(record&&liveRow&&freshContract&&sepehranReviewLocks.value.has(row.key)){
+      if(record.stage!=='finalize-sent')try{await saveSepehranCancellationReview(freshContract,liveRow,record,getApiErrorMessage(error,'نیازمند بررسی'))}catch{}
+      cancelError.value='نتیجه استرداد نیازمند بررسی است. '+getApiErrorMessage(error,'خطا در Refund')+' درخواست را تکرار نکنید.'
+      cancelModalStep.value='review'
+    }else{
+      cancelError.value=getApiErrorMessage(error,'Refund ارسال نشد.')
+      cancelModalStep.value='error'
+    }
+  }finally{
+    if(liveRow?.flight?.flightJson)row.flight.flightJson=liveRow.flight.flightJson
+    cancelSubmitting.value=false
+  }
+}
+// در وضعیت نامشخص، کنسلی را مجدد ارسال نکن. وضعیت داخل flightJson
+// ثبت می‌شود؛ وضعیت بلیت فقط پس از موفقیت قطعی Refund تغییر می‌کند و تسویه مالی جداست.
+async function confirmSepehranCancelTicket() {
+  const row=selectedCancelRow.value,preview=cancelInitialPreview.value,contract=selectedContract.value
+  if(cancelSubmitting.value)return
+  if(!row||!contract||cancelModalStep.value!=='confirm'||!sepehranCanConfirm(preview)||
+     preview.row?.key!==row.key||sepehranReviewLocks.value.has(row.key)){
+    cancelError.value=sepehranConfirmBlockReason(preview)||'اطلاعات بلیت یا وضعیت درخواست کنسلی معتبر نیست. درخواست ارسال نشد.'
+    cancelModalStep.value='error'
+    return
+  }
+  cancelSubmitting.value=true
+  cancelError.value=''
+  const record={reference:row.sepehran.reference,pnr:row.pnr,ticketNumber:row.ticketNumber,
+    segmentRef:row.sepehran.segmentRef,penaltyResponse:preview.response,stage:'before-cancel'}
+  let dispatched=false
+  const lock=()=>{const keys=new Set(sepehranReviewLocks.value);keys.add(row.key);sepehranReviewLocks.value=keys}
+  const unlock=()=>{const keys=new Set(sepehranReviewLocks.value);keys.delete(row.key);sepehranReviewLocks.value=keys}
+  let currentStep='استعلام مجدد بلیت'
+  const saveReview=(error='',status='provider-review')=>saveSepehranCancellationReview(contract,row,record,error,status)
+  try{
+    // پیش از تماس تغییردهنده، دریافت جدید و تطبیق مسیر/مسافر ضروری است.
+    const live=await refreshSepehranProfileRow(row,contract)
+    if(!live.canCancel)throw new Error('این بلیت دیگر قابل کنسلی نیست.')
+    currentStep='استعلام مجدد جریمه'
+    const finalPreview=await $fetch(SEPEHRAN_API+'/penalty',{method:'POST',body:buildSepehranPenaltyPayload(live)})
+    const finalPenalty=validateSepehranPenaltyForRow(parseSepehranPenaltyResponse(finalPreview),live)
+    if(!finalPenalty.eligible)throw new Error(finalPenalty.eligibilityMessage)
+    if(finalPenalty.penaltyAmount!==preview.penaltyAmount||finalPenalty.providerRefundAmount!==preview.providerRefundAmount)
+      throw new Error('جریمه تغییر کرده است؛ پیش از تأیید، دوباره استعلام بگیرید.')
+    const payload=buildSepehranCancelPayload(live)
+    record.cancelPayload=payload
+    record.finalPenaltyResponse=finalPenalty.response
+    if(selectedContract.value!==contract)throw new Error('قرارداد انتخاب‌شده تغییر کرده است.')
+    // اگر ثبت وضعیت قبل از درخواست موفق نشود، Cancel ارسال نمی‌شود.
+    currentStep='ثبت وضعیت اولیه قرارداد (Contract/update)'
+    await saveReview()
+    lock()
+    dispatched=true
+    currentStep='ارسال درخواست Cancel سپهران'
+    record.stage='cancel-sent'
+    const raw=await $fetch(SEPEHRAN_API+'/cancel',{method:'POST',body:payload,retry:0})
+    record.cancelResponse=unwrapApiResponse(raw)
+    record.stage='cancel-response'
+    if(isSepehranRejectedCancelType(record.cancelResponse,row.ticketNumber,row.pnr)){
+      record.stage='cancel-rejected'
+      const message='سپهران درخواست کنسلی را به دلیل نوع نامعتبر رد کرد (10244). بلیت کنسل نشده است.'
+      await saveReview(message,'failed')
+      unlock()
+      cancelError.value=message+' پس از بررسی مجدد می‌توانید تلاش کنید.'
+      cancelModalStep.value='error'
+      return
+    }
+    // در همان تأیید کاربر، بدون سؤال مجدد، مرحله Refund اجرا می‌شود.
+    // اگر Cancel معتبر نباشد، تابع مشترک قبل از ارسال Refund خطا می‌دهد.
+    await sendSepehranRefundForPendingCancel(contract,row,record,saveReview)
+  }catch(error){
+    if(dispatched){
+      lock()
+      record.stage=record.stage||'unknown'
+      if(record.stage!=='finalize-sent')try{await saveReview(getApiErrorMessage(error,'نیازمند بررسی'))}catch{/* قفل همین نشست حفظ می‌شود */}
+      cancelError.value='درخواست تغییردهنده سپهران ارسال شده است. '+getApiErrorMessage(error,'نتیجه نیازمند بررسی است.')+' کنسلی را تکرار نکنید.'
+      cancelModalStep.value='review'
+    }else{
+      const validation=error?.data?.errors??error?.response?._data?.errors
+      const details=validation&&typeof validation==='object'
+        ?Object.entries(validation).map(([field,messages])=>field+': '+(Array.isArray(messages)?messages.join('، '):String(messages))).join(' | ')
+        :''
+      cancelError.value='در مرحله «'+currentStep+'» خطا رخ داد؛ Cancel ارسال نشد. '+
+        (details||getApiErrorMessage(error,'عملیات ناموفق بود.'))
+      cancelModalStep.value='error'
+    }
+  }finally{cancelSubmitting.value=false}
+}
+function closeSepehranAirlineTicketModal() {
+  ++sepehranAirlineTicketSequence
+  sepehranAirlineTicketModal.value=false
+  sepehranAirlineTicketLoading.value=false
+  sepehranAirlineTicketError.value=''
+  sepehranAirlineTicketRow.value=null
+}
+async function openSepehranAirlineTicket(row) {
+  const seq=++sepehranAirlineTicketSequence
+  sepehranAirlineTicketModal.value=true
+  sepehranAirlineTicketLoading.value=true
+  sepehranAirlineTicketError.value=''
+  sepehranAirlineTicketRow.value=null
+  try{
+    const live=await refreshSepehranProfileRow(row,selectedContract.value)
+    if(seq===sepehranAirlineTicketSequence)sepehranAirlineTicketRow.value=live
+  }catch(error){
+    if(seq===sepehranAirlineTicketSequence)sepehranAirlineTicketError.value=getApiErrorMessage(error,'دریافت اطلاعات بلیت سپهران ناموفق بود.')
+  }finally{
+    if(seq===sepehranAirlineTicketSequence)sepehranAirlineTicketLoading.value=false
+  }
+}
+
+// --- تعامل با وب‌سرویس ایرتور ---
+// پاسخ واقعی Penalty تأیید شده است؛ Refund فقط پس از تأیید کاربر ارسال می‌شود.
+const AIRTOUR_PROFILE_API='https://api.ahuan.ir/api/AirTour'
+const AIRTOUR_ZERO_PENALTY=false
+const airtourInfoByFlight=ref({})
+const airtourInfoLoading=ref(false)
+const airtourInfoError=ref('')
+const airtourReviewLocks=ref(new Set())
+let airtourInfoSequence=0
+const airtourText=value=>String(value??'').trim()
+const airtourCode=value=>airtourText(value).toUpperCase()
+const airtourNumber=value=>airtourText(value).replace(/^0+(?=\d)/,'')
+const airtourDate=value=>airtourText(value).replace(' ','T').slice(0,16)
+const airtourFlightKey=(flight,index)=>String(flight?.id??index)
+const isAirtourFlight=flight=>normalizeFlightProvider(flight?.flightSupplier||flight?.provider)==='AIRTOUR'
+function airtourPax(value){
+  const code=airtourCode(value)
+  if(['1','AD','ADT','ADL','ADULT'].includes(code))return 'AD'
+  if(['2','CH','CHD','CHILD'].includes(code))return 'CH'
+  if(['3','IN','INF','INFANT'].includes(code))return 'IN'
+  return ''
+}
+function getAirtourProfilePnr(flight){
+  const d=readFlightDocument(flight)
+  const pnrs=[flight?.pnr,d.pnr,d.issue?.airtour?.pnr,d.issue?.pnr,d.reserveResponse?.reserveInfos?.[0]?.pnr]
+    .map(airtourCode).filter(Boolean)
+  if(!pnrs.length||pnrs.some(x=>x!==pnrs[0]))throw new Error('PNR ایرتور در قرارداد معتبر نیست.')
+  return pnrs[0]
+}
+function getAirtourPenaltyReference(flight,pnr){
+  const d=readFlightDocument(flight)
+  // شناسه رزرو ایرتور؛ نه شناسه رزرو سپهران و نه refNumber مسیر.
+  // در نبود reference مستقل، PNR رزرو به‌عنوان reference ارسال می‌شود.
+  return airtourText(d.airtourReference??d.issue?.airtour?.reference??pnr)
+}
+async function fetchAirtourProfileTicketInfo(pnr){
+  const raw=await $fetch(AIRTOUR_PROFILE_API+'/ticket-info',{method:'POST',body:{pnr}})
+  const data=unwrapApiResponse(raw)
+  if(data?.success!==true||airtourCode(data.pnr)!==pnr||airtourCode(data.currency)!=='IRR'||
+    !Array.isArray(data.flights)||!data.flights.length||!Array.isArray(data.passengers)||!data.passengers.length)
+    throw new Error(airtourText(data?.message)||'اطلاعات بلیت ایرتور معتبر نیست.')
+  return data
+}
+function airtourRouteMatches(saved,live){
+  const date=airtourDate(saved?.departureDateTime||saved?.departure)
+  return airtourCode(saved?.origin)===airtourCode(live?.origin)&&
+    airtourCode(saved?.destination)===airtourCode(live?.destination)&&
+    !!airtourNumber(saved?.flightNumber)&&airtourNumber(saved.flightNumber)===airtourNumber(live?.flightNumber)&&
+    (!date||date===airtourDate(live?.departureDateTime))
+}
+function getAirtourProfileRoutes(flight,data){
+  const d=readFlightDocument(flight)
+  const fallback=[{origin:flight.origin||d.origin,destination:flight.destination||d.destination,
+    flightNumber:flight.flightNumber||d.flightNumber,
+    departureDateTime:d.departure||(flight.depDate&&flight.depTime?String(flight.depDate).slice(0,10)+'T'+flight.depTime:'')},
+    ...(d.isRoundTrip===true?[{origin:d.returnOrigin,destination:d.returnDestination,flightNumber:d.returnFlightNumber,departureDateTime:d.returnDeparture}]:[])]
+  const saved=d.searchOffer?.flights
+  const expected=Array.isArray(saved)&&saved.length&&saved.every(x=>x.origin&&x.destination&&x.flightNumber)?
+    [...saved].sort((a,b)=>Number(a.directionIndex??0)-Number(b.directionIndex??0)):fallback
+  if(![1,2].includes(expected.length)||expected.length!==data.flights.length||
+    (d.isRoundTrip===true&&expected.length!==2)||(d.isRoundTrip===false&&expected.length!==1))
+    throw new Error('مسیرهای بلیت ایرتور با قرارداد مطابقت ندارند.')
+  const routes=expected.map(x=>{
+    const candidates=data.flights.filter(f=>airtourRouteMatches(x,f))
+    if(candidates.length!==1||!airtourText(candidates[0].refNumber))
+      throw new Error('مسیر پرواز ایرتور قابل تطبیق نیست.')
+    return candidates[0]
+  })
+  if(new Set(routes.map(x=>x.refNumber)).size!==routes.length)throw new Error('مسیر تکراری ایرتور.')
+  return routes
+}
+// کلید کنسلی ایرتور: شماره بلیت + شماره کوپن + مرجع مسیر.
+// از getTicketCancellation عمومی که فقط با ticketNumber تطبیق می‌دهد استفاده نمی‌کنیم.
+function getAirtourCouponCancellation(flight,ticketNumber,couponNumber,segmentRef){
+  const rows=getCancellationList(readFlightDocument(flight)).filter(x=>
+    airtourText(x?.ticketNumber)===ticketNumber&&airtourCode(x?.provider)==='AIRTOUR')
+  return rows.find(x=>airtourText(x.couponNumber)===couponNumber&&airtourText(x.segmentRef)===segmentRef)||
+    rows.find(x=>!airtourText(x.couponNumber)||!airtourText(x.segmentRef))||null
+}
+function airtourCouponStatus(coupon,person,paired){
+  const statuses=[coupon?.status,coupon?.usedStatus,coupon?.ticketStatus,coupon?.segmentStatus,
+    ...(!paired?[person?.ticketStatus,person?.refundStatus]:[])]
+    .map(x=>airtourCode(x).replace(/[\s_-]/g,''))
+  const cancelled=statuses.some(x=>['REFUNDED','CANCELLED','CANCELED','VOIDED','استردادشده','لغوشده','کنسلشده'].includes(x))
+  const closed=statuses.some(x=>['USED','FLOWN','CHECKEDIN','CLOSED','SUSPENDED','UNAVAILABLE'].includes(x))
+  const open=statuses.some(x=>['OPENFORUSE','AVAILABLE','TICKETED','CONFIRMED','ISSUED'].includes(x))
+  return {cancelled,cancellable:open&&!cancelled&&!closed}
+}
+function airtourMoneyOrNull(value){
+  if(value==null||typeof value==='boolean'||(typeof value==='string'&&!value.trim())||
+    !['string','number'].includes(typeof value)||!Number.isFinite(Number(value))||Number(value)<0)return null
+  return Number(value)
+}
+function getAirtourProfileRows(contract,flight,flightIndex,data){
+  const pnr=getAirtourProfilePnr(flight),reference=getAirtourPenaltyReference(flight,pnr)
+  if(!reference||airtourCode(data.pnr)!==pnr)throw new Error('مرجع رزرو ایرتور معتبر نیست.')
+  const routes=getAirtourProfileRoutes(flight,data)
+  const paired=routes.length===2,people=contract.contractPassengers||[]
+  if(!people.length||data.passengers.length!==people.length)throw new Error('تعداد مسافران ایرتور با قرارداد مطابقت ندارد.')
+  const rows=[],seen=new Set(),seenTickets=new Set(),seenPeople=new Set()
+  for(const person of data.passengers){
+    const national=airtourCode(person.nationalCode),passport=airtourCode(person.passportNumber),pax=airtourPax(person.passengerType)
+    const matches=people.filter(p=>national?airtourCode(p.codeMelli||p.nationalCode)===national:
+      !!passport&&airtourCode(p.passportNo||p.passportNumber)===passport)
+    if(matches.length!==1||!pax||airtourPax(matches[0].age)!==pax)throw new Error('هویت مسافر ایرتور با قرارداد تطبیق ندارد.')
+    const passenger=matches[0],ticketNumber=airtourText(person.ticketNumber)
+    if(!/^\d+$/.test(ticketNumber)||/^0+$/.test(ticketNumber)||seenTickets.has(ticketNumber)||seenPeople.has(String(passenger.id)))
+      throw new Error('شماره بلیت یا مسافر ایرتور نامعتبر/تکراری است.')
+    seenTickets.add(ticketNumber);seenPeople.add(String(passenger.id))
+    if(!Array.isArray(person.coupons)||person.coupons.length!==routes.length)throw new Error('کوپن‌های بلیت ایرتور کامل نیست.')
+    const personTotal=airtourMoneyOrNull(person.totalPrice)
+    if(personTotal===null)throw new Error('مبلغ بلیت ایرتور معتبر نیست.')
+    routes.forEach((route,index)=>{
+      const direction=paired?(index===0?'go':'ret'):(flightIndex===0?'go':'ret')
+      const savedTicket=airtourText(passenger[direction+'TicketNumber']),savedPnr=airtourCode(passenger[direction+'TicketPNR'])
+      if((!savedTicket&&!savedPnr)||(savedTicket&&savedTicket!==ticketNumber)||(savedPnr&&savedPnr!==pnr))
+        throw new Error('شماره بلیت یا PNR مسیر ایرتور با قرارداد مطابقت ندارد.')
+      const candidates=person.coupons.filter(c=>airtourText(c.flightSegmentRef)===airtourText(route.refNumber)&&airtourRouteMatches(c,route))
+      if(candidates.length!==1)throw new Error('کوپن ایرتور با مسیر پرواز مطابقت ندارد.')
+      const coupon=candidates[0],couponNumber=airtourText(coupon.couponNumber),segmentRef=airtourText(route.refNumber)
+      if(!/^\d+$/.test(couponNumber)||/^0+$/.test(couponNumber))throw new Error('شماره کوپن ایرتور معتبر نیست.')
+      const key='AIRTOUR-'+pnr+'-'+ticketNumber+'-'+couponNumber+'-'+segmentRef
+      if(seen.has(key)||rows.some(r=>r.ticketNumber===ticketNumber&&r.airtour.couponNumber===couponNumber))
+        throw new Error('شماره کوپن تکراری ایرتور.')
+      seen.add(key)
+      const cancellation=getAirtourCouponCancellation(flight,ticketNumber,couponNumber,segmentRef)
+      const cancellationStatus=airtourText(cancellation?.status).toLowerCase()
+      const locked=['processing','provider-review','provider-cancelled','settlement-pending','success','manual-review'].includes(cancellationStatus)||
+        airtourReviewLocks.value.has(key)
+      const state=airtourCouponStatus(coupon,person,paired)
+      const cancelled=state.cancelled||isCancelledTicketStatus(passenger[direction+'TicketStatus'])||
+        ['success','provider-cancelled','settlement-pending','manual-review'].includes(cancellationStatus)
+      const dep=airtourText(route.departureDateTime).replace(' ','T')
+      const departureMs=Date.parse(/[zZ]|[+-]\d{2}:\d{2}$/.test(dep)?dep:dep+'+03:30')
+      if(!Number.isFinite(departureMs))throw new Error('تاریخ پرواز ایرتور معتبر نیست.')
+      const ownPrice=airtourMoneyOrNull(coupon.totalPrice)
+      const amount=ownPrice??(!paired||index===0?personTotal:null)
+      rows.push({key,flight,passenger,flightIndex:direction==='go'?0:1,contractFlightIndex:flightIndex,direction,
+        passengerName:getPassengerFullName(passenger),passengerType:getPassengerTypeTitle(passenger.age),
+        origin:route.origin,destination:route.destination,departureDate:formatContractDate(dep.slice(0,10)),
+        departureTime:dep.slice(11,16),flightNumber:airtourText(route.flightNumber),flightType:flight.charterFlight?'چارتر':'سیستمی',
+        airlineName:flight.airlineNameFarsi||flight.airlineName||'ایرتور',airlineCode:airtourCode(route.airlineCode||'B9'),
+        amount,amountScope:paired&&ownPrice===null?(index===0?'pair-total':'not-separated'):null,
+        ticketNumber,pnr,provider:'AIRTOUR',canDownload:true,cancellation,cancellationStatus,isCancelled:cancelled,
+        canFinalizeAirtourRefund:!!getAirtourSuccessfulRefund(cancellation?.providerResult,{ticketNumber,pnr,airtour:{couponNumber,segmentRef}})&&cancellationStatus==='provider-review',
+        canCancel:!cancelled&&!locked&&departureMs>Date.now()&&state.cancellable,
+        airtour:{reference,couponNumber,segmentRef,person,coupon,route,currency:airtourCode(data.currency)}})
+    })
+  }
+  return rows.sort((a,b)=>a.flightIndex-b.flightIndex||people.indexOf(a.passenger)-people.indexOf(b.passenger))
+}
+async function loadAirtourContractTicketInfo(contract){
+  const seq=++airtourInfoSequence
+  airtourInfoByFlight.value={};airtourInfoError.value=''
+  const selected=(contract?.contractFlights||[]).map((flight,index)=>({flight,index})).filter(x=>isAirtourFlight(x.flight))
+  airtourInfoLoading.value=selected.length>0
+  if(!selected.length)return
+  const pnrs=new Set()
+  const results=await Promise.allSettled(selected.map(async({flight,index})=>{
+    const pnr=getAirtourProfilePnr(flight)
+    if(pnrs.has(pnr))throw new Error('PNR تکراری ایرتور در قرارداد.')
+    pnrs.add(pnr)
+    const data=await fetchAirtourProfileTicketInfo(pnr)
+    getAirtourProfileRows(contract,flight,index,data)
+    return {key:airtourFlightKey(flight,index),data}
+  }))
+  if(seq!==airtourInfoSequence)return
+  const result={}
+  for(const item of results){
+    if(item.status==='fulfilled')result[item.value.key]=item.value.data
+    else airtourInfoError.value='دریافت یا تطبیق اطلاعات بعضی بلیت‌های ایرتور ناموفق بود. دوباره تلاش کنید.'
+  }
+  airtourInfoByFlight.value=result;airtourInfoLoading.value=false
+}
+async function refreshAirtourProfileRow(row,contract){
+  if(!row?.airtour||!contract)throw new Error('اطلاعات کوپن ایرتور موجود نیست.')
+  const index=(contract.contractFlights||[]).findIndex(f=>String(f.id)===String(row.flight?.id))
+  if(index<0)throw new Error('پرواز ایرتور در قرارداد پیدا نشد.')
+  const flight=contract.contractFlights[index]
+  const pnr=getAirtourProfilePnr(flight),data=await fetchAirtourProfileTicketInfo(pnr)
+  const matches=getAirtourProfileRows(contract,flight,index,data).filter(r=>r.key===row.key&&String(r.passenger.id)===String(row.passenger.id))
+  if(matches.length!==1)throw new Error('کوپن انتخاب‌شده با پاسخ جدید ایرتور مطابقت ندارد.')
+  return matches[0]
+}
+function buildAirtourPenaltyPayload(row){
+  return {items:[{ticketNumber:row.ticketNumber,couponNumber:row.airtour.couponNumber,
+    reference:row.airtour.reference,zeroPenalty:AIRTOUR_ZERO_PENALTY}]}
+}
+function buildAirtourRefundPayload(row){
+  return {items:[{ticketNumbers:[row.ticketNumber],couponNumber:row.airtour.couponNumber,zeroPenalty:AIRTOUR_ZERO_PENALTY}]}
+}
+// ساختار واقعی Penalty ایرتور: مبلغ و امکان استرداد در penalties هر کوپن است.
+function parseAirtourPenaltyPreview(raw,row){
+  const data=unwrapApiResponse(raw)
+  if(data?.successful!==true)
+    throw new Error(airtourText(data?.errorMessage||data?.message)||'استعلام جریمه ایرتور ناموفق بود.')
+  const matches=Array.isArray(data.penalties)?data.penalties.filter(x=>
+    airtourText(x?.ticketNumber)===row?.ticketNumber&&
+    airtourText(x?.couponNumber)===row?.airtour?.couponNumber):[]
+  // برای یک کوپن استعلام گرفته‌ایم؛ پاسخ اضافی یا مبهم اجازه Refund نمی‌دهد.
+  if(matches.length!==1||data.penalties.length!==1)
+    throw new Error('شماره بلیت و کوپن در پاسخ جریمه ایرتور با انتخاب شما مطابقت ندارد.')
+  const item=matches[0]
+  // پاسخ واقعی Penalty واحد پول ندارد؛ ticket-info همان رزرو قبلاً IRR را تأیید کرده است.
+  const currency=airtourCode(item.currency||data.currency||row?.airtour?.currency)
+  if(currency!=='IRR'||(data.currency&&airtourCode(data.currency)!=='IRR')||
+    (item.currency&&airtourCode(item.currency)!=='IRR'))
+    throw new Error('واحد پول جریمه ایرتور معتبر نیست.')
+  const totalAmount=airtourMoneyOrNull(item.total)
+  const fareAmount=airtourMoneyOrNull(item.fare)
+  const taxAmount=airtourMoneyOrNull(item.tax)
+  const penaltyAmount=airtourMoneyOrNull(item.penalty)
+  const penaltyPercent=airtourMoneyOrNull(item.penaltyPercent)
+  const eligible=item.isRefundable===true
+  if(eligible&&([totalAmount,fareAmount,taxAmount,penaltyAmount,penaltyPercent].some(x=>x===null)||
+    penaltyAmount>totalAmount||penaltyPercent>100))
+    throw new Error('مبالغ جریمه کوپن ایرتور کامل یا معتبر نیست.')
+  // RefundAmount در نمونه واقعی وجود ندارد؛ این تفاضل صرفاً برآورد نمایش است.
+  const providerRefundAmount=totalAmount!==null&&penaltyAmount!==null&&penaltyAmount<=totalAmount?
+    totalAmount-penaltyAmount:null
+  return {provider:'AIRTOUR',response:data,currency,totalAmount,fareAmount,taxAmount,
+    penaltyAmount,penaltyPercent,providerRefundAmount,eligible,isEstimate:true,
+    message:airtourText(item.message)}
+}
+async function fetchAirtourCancellationPreview(row){
+  const live=await refreshAirtourProfileRow(row,selectedContract.value)
+  if(!live.canCancel)throw new Error('این کوپن ایرتور در وضعیت قابل کنسلی قرار ندارد.')
+  const payload=buildAirtourPenaltyPayload(live)
+  const raw=await $fetch(AIRTOUR_PROFILE_API+'/penalty',{method:'POST',body:payload})
+  return {...parseAirtourPenaltyPreview(raw,live),row:live,payload}
+}
+function airtourConfirmBlockReason(preview){
+  if(preview?.provider!=='AIRTOUR')return 'استعلام جریمه ایرتور معتبر نیست.'
+  if(preview.eligible!==true)return preview.message||'این کوپن ایرتور قابل استرداد نیست.'
+  if(preview.penaltyAmount==null||preview.providerRefundAmount==null)
+    return 'مبالغ استرداد ایرتور هنوز تأیید نشده است.'
+  return ''
+}
+function airtourCanConfirm(preview){return !airtourConfirmBlockReason(preview)}
+async function openAirtourCancelTicket(row){
+  if(!row?.canCancel||cancelSubmitting.value||cancellingTicketKey.value||cancelModalOpen.value)return
+  const contract=selectedContract.value
+  cancellingTicketKey.value=row.key
+  selectedCancelRow.value=row
+  cancelInitialPreview.value=null;cancelResult.value=null;cancelError.value=''
+  cancelPenalty.value=null;cancelRefundAmount.value=null
+  cancelModalStep.value='loading';cancelModalOpen.value=true
+  try{
+    const preview=await fetchAirtourCancellationPreview(row)
+    if(selectedContract.value!==contract)throw new Error('قرارداد انتخاب‌شده تغییر کرده است.')
+    selectedCancelRow.value=preview.row;cancelInitialPreview.value=preview
+    cancelPenalty.value=preview.penaltyAmount;cancelRefundAmount.value=preview.providerRefundAmount
+    cancelModalStep.value='confirm'
+  }catch(error){
+    cancelError.value=getApiErrorMessage(error,'دریافت جریمه ایرتور ناموفق بود.')
+    cancelModalStep.value='error'
+  }finally{cancellingTicketKey.value=''}
+}
+async function saveAirtourCouponReview(contract,row,record,status='provider-review',error=''){
+  const flight={...row.flight},doc=readFlightDocument(flight)
+  const list=[...getCancellationList(doc)]
+  const entry={provider:'AIRTOUR',ticketNumber:row.ticketNumber,couponNumber:row.airtour.couponNumber,
+    segmentRef:row.airtour.segmentRef,direction:row.direction,passengerId:row.passenger?.id,
+    status,providerResult:record,error,updatedAt:new Date().toISOString()}
+  const index=list.findIndex(x=>airtourCode(x.provider)==='AIRTOUR'&&airtourText(x.ticketNumber)===entry.ticketNumber&&
+    airtourText(x.couponNumber)===entry.couponNumber&&airtourText(x.segmentRef)===entry.segmentRef)
+  if(index<0)list.push(entry);else list[index]={...list[index],...entry}
+  doc.cancellations=list
+  writeFlightDocument(flight,doc)
+  const payload={...contract,reduceFlightLoad:0,reduceHotelLoad:0,
+    contractFlights:contract.contractFlights.map(f=>String(f.id)===String(flight.id)?flight:f)}
+  const response=await $fetch('https://api.ahuan.ir/api/Contract/update',{method:'PUT',body:payload,retry:0})
+  let saved=unwrapApiResponse(response)
+  const findFlight=value=>value?.contractFlights?.find(f=>String(f.id)===String(flight.id))
+  const verified=value=>{
+    const f=findFlight(value)
+    const state=f?getAirtourCouponCancellation(f,entry.ticketNumber,entry.couponNumber,entry.segmentRef):null
+    return String(value?.id)===String(contract.id)&&state?.status===status&&
+      state?.providerResult?.stage===record.stage&&airtourText(state.couponNumber)===entry.couponNumber&&airtourText(state.segmentRef)===entry.segmentRef
+  }
+  if(!verified(saved))saved=unwrapApiResponse(await $fetch('https://api.ahuan.ir/api/Contract/'+encodeURIComponent(String(contract.id)),{method:'GET'}))
+  if(!verified(saved))throw new Error('ثبت وضعیت استرداد کوپن ایرتور تأیید نشد.')
+  row.flight.flightJson=findFlight(saved).flightJson
+}
+function getAirtourSuccessfulRefund(record,row){
+  const data=record?.refundResponse, items=record?.refundPayload?.items
+  if(record?.pnr!==row.pnr||record?.ticketNumber!==row.ticketNumber||
+    record?.couponNumber!==row.airtour.couponNumber||record?.segmentRef!==row.airtour.segmentRef||
+    items?.length!==1||items[0].couponNumber!==row.airtour.couponNumber||
+    items[0].ticketNumbers?.length!==1||items[0].ticketNumbers[0]!==row.ticketNumber||
+    data?.success!==true||data.refunds?.length!==1)return null
+  const item=data.refunds[0]
+  return item?.isSuccess===true&&airtourText(item.ticketNumber)===row.ticketNumber?item:null
+}
+async function finalizeAirtourRefund(contract,row){
+  const url='https://api.ahuan.ir/api/Contract/'+encodeURIComponent(String(contract.id))
+  const fresh=unwrapApiResponse(await $fetch(url,{method:'GET'}))
+  if(String(fresh?.id)!==String(contract.id))throw new Error('قرارداد معتبر نیست.')
+  const draft=JSON.parse(JSON.stringify(fresh))
+  const flight=draft.contractFlights.find(f=>String(f.id)===String(row.flight.id))
+  if(!flight||getAirtourProfilePnr(flight)!==row.pnr)throw new Error('رزرو ایرتور معتبر نیست.')
+  const doc=readFlightDocument(flight)
+  const entry=getAirtourCouponCancellation(flight,row.ticketNumber,row.airtour.couponNumber,row.airtour.segmentRef)
+  const record=entry?.providerResult,item=getAirtourSuccessfulRefund(record,row)
+  if(!item||!['go','ret'].includes(row.direction)||entry.direction!==row.direction||String(entry.passengerId)!==String(row.passenger.id))throw new Error('پاسخ ذخیره‌شده معتبر نیست.')
+  const live=await refreshAirtourProfileRow(row,draft)
+  if(!airtourCouponStatus(live.airtour.coupon,live.airtour.person,true).cancelled)throw new Error('استرداد کوپن هنوز در Ticket-info تأیید نشده است.')
+  const passenger=draft.contractPassengers.find(p=>String(p.id)===String(row.passenger.id))
+  if(!passenger||airtourText(passenger[row.direction+'TicketNumber'])!==row.ticketNumber)throw new Error('شماره بلیت قرارداد معتبر نیست.')
+  const total=airtourMoneyOrNull(item.totalPrice),penalty=airtourMoneyOrNull(item.penalty)
+  const amount=total!==null&&penalty!==null&&penalty<=total?total-penalty:null
+  const completedAt=new Date().toISOString()
+  doc.cancellations=getCancellationList(doc).map(x=>airtourCode(x.provider)==='AIRTOUR'&&airtourText(x.ticketNumber)===row.ticketNumber&&airtourText(x.couponNumber)===row.airtour.couponNumber&&airtourText(x.segmentRef)===row.airtour.segmentRef?{...x,status:'success',error:'',penaltyAmount:penalty,calculatedRefundAmount:amount,settlementStatus:'pending-manual',completedAt,updatedAt:completedAt,providerResult:{...record,stage:'completed',penaltyAmount:penalty,calculatedRefundAmount:amount,settlementStatus:'pending-manual'}}:x)
+  writeFlightDocument(flight,doc)
+  passenger[row.direction+'TicketStatus']='cancel'
+  draft.reduceFlightLoad=0;draft.reduceHotelLoad=0
+  if(areAllSepehranContractTicketsCancelled(draft,row)){draft.ticketStatus='cancel';draft.confirmStatus='cancel'}
+  await $fetch('https://api.ahuan.ir/api/Contract/update',{method:'PUT',body:draft,retry:0})
+  const saved=unwrapApiResponse(await $fetch(url,{method:'GET'}))
+  const sf=saved?.contractFlights?.find(f=>String(f.id)===String(flight.id))
+  const sp=saved?.contractPassengers?.find(p=>String(p.id)===String(passenger.id))
+  if(String(saved?.id)!==String(draft.id)||!sf||getAirtourCouponCancellation(sf,row.ticketNumber,row.airtour.couponNumber,row.airtour.segmentRef)?.status!=='success'||!isCancelledTicketStatus(sp?.[row.direction+'TicketStatus'])||saved.ticketStatus!==draft.ticketStatus||saved.confirmStatus!==draft.confirmStatus)throw new Error('ثبت نهایی قرارداد تأیید نشد.')
+  selectedContract.value=saved
+  const index=contracts.value.findIndex(c=>String(c.id)===String(saved.id))
+  if(index>=0)contracts.value.splice(index,1,saved)
+  await loadAirtourContractTicketInfo(saved)
+  cancelResult.value={provider:'AIRTOUR',penaltyAmount:penalty,calculatedRefundAmount:amount,settlementPending:true}
+  cancelError.value='';cancelModalStep.value='success'
+}
+async function confirmAirtourSavedRefund(row){
+  if(cancelSubmitting.value||cancelModalOpen.value)return
+  cancelSubmitting.value=true;selectedCancelRow.value=row;cancelResult.value=null;cancelError.value='';cancelModalOpen.value=true;cancelModalStep.value='loading'
+  try{await finalizeAirtourRefund(selectedContract.value,row)}catch(error){cancelError.value=getApiErrorMessage(error,'ثبت نهایی قرارداد ناموفق بود؛ Refund را تکرار نکنید.');cancelModalStep.value='review'}finally{cancelSubmitting.value=false}
+}
+async function confirmAirtourCancelTicket(){
+  const row=selectedCancelRow.value,preview=cancelInitialPreview.value,contract=selectedContract.value
+  if(cancelSubmitting.value)return
+  if(!row||!contract||cancelModalStep.value!=='confirm'||!airtourCanConfirm(preview)||
+    preview.row?.key!==row.key||airtourReviewLocks.value.has(row.key)){
+    cancelError.value=airtourConfirmBlockReason(preview)||'اطلاعات کوپن ایرتور معتبر نیست.'
+    return
+  }
+  cancelSubmitting.value=true;cancelError.value=''
+  const record={pnr:row.pnr,ticketNumber:row.ticketNumber,couponNumber:row.airtour.couponNumber,
+    segmentRef:row.airtour.segmentRef,reference:row.airtour.reference,penaltyResponse:preview.response,stage:'before-refund'}
+  let dispatched=false
+  const lock=()=>{const keys=new Set(airtourReviewLocks.value);keys.add(row.key);airtourReviewLocks.value=keys}
+  try{
+    const fresh=await fetchAirtourCancellationPreview(row)
+    if(!airtourCanConfirm(fresh)||['currency','totalAmount','fareAmount','taxAmount','penaltyAmount','penaltyPercent','providerRefundAmount'].some(k=>fresh[k]!==preview[k]))
+      throw new Error('جریمه یا قابلیت استرداد کوپن تغییر کرده است.')
+    if(selectedContract.value!==contract)throw new Error('قرارداد انتخاب‌شده تغییر کرده است.')
+    const payload=buildAirtourRefundPayload(fresh.row)
+    record.finalPenaltyResponse=fresh.response;record.refundPayload=payload
+    record.stage='refund-dispatch-pending';record.refundAttemptedAt=new Date().toISOString()
+    await saveAirtourCouponReview(contract,row,record)
+    lock()
+    if(selectedContract.value!==contract)throw new Error('قرارداد انتخاب‌شده تغییر کرده است؛ Refund ارسال نشد و وضعیت نیازمند بررسی است.')
+    dispatched=true;record.stage='refund-sent'
+    // ایرتور Cancel جداگانه ندارد؛ فقط Refund برای همان کوپن.
+    const raw=await $fetch(AIRTOUR_PROFILE_API+'/refund',{method:'POST',body:payload,retry:0})
+    record.refundResponse=unwrapApiResponse(raw);record.stage='refund-response'
+    await saveAirtourCouponReview(contract,row,record)
+    if(!getAirtourSuccessfulRefund(record,row))throw new Error('پاسخ Refund ایرتور نیازمند بررسی است.')
+    await finalizeAirtourRefund(contract,row)
+  }catch(error){
+    if(dispatched){
+      lock()
+      if(!getAirtourSuccessfulRefund(record,row))try{await saveAirtourCouponReview(contract,row,record,'provider-review',getApiErrorMessage(error,'نیازمند بررسی'))}catch{}
+      cancelError.value='Refund ایرتور ارسال شده و نتیجه نیازمند بررسی است. درخواست را تکرار نکنید.'
+      cancelModalStep.value='review'
+    }else{
+      cancelError.value=getApiErrorMessage(error,'Refund ایرتور ارسال نشد.')
+      cancelModalStep.value='error'
+    }
+  }finally{cancelSubmitting.value=false}
+}
+
 const ticketRows=computed(()=>{
   const flights=
     selectedContractFlights.value
@@ -5377,6 +6612,19 @@ const ticketRows=computed(()=>{
   const rows=[]
 
   flights.forEach((flight,flightIndex)=>{
+    if(isAirtourFlight(flight)){
+      const data=airtourInfoByFlight.value[airtourFlightKey(flight,flightIndex)]
+      if(data){try{rows.push(...getAirtourProfileRows(selectedContract.value,flight,flightIndex,data))}catch{}}
+      return
+    }
+    if (isSepehranFlight(flight)) {
+      const data=sepehranInfoByFlight.value[sepehranProfileFlightKey(flight,flightIndex)]
+      if(data){
+        try{rows.push(...getSepehranProfileRows(selectedContract.value,flight,flightIndex,data))}
+        catch{/* داده نامعتبر هرگز به دکمه کنسلی تبدیل نشود */}
+      }
+      return
+    }
     passengers.forEach(
       (passenger,passengerIndex)=>{
         const ticketNumber=
@@ -5568,9 +6816,15 @@ const ticketRows=computed(()=>{
 })
 
 function getCancellationStatusTitle(row){
+  if(row?.canFinalizeAirtourRefund||row?.canFinalizeSepehranRefund)return 'ثبت نهایی کنسلی'
+  if(row?.canResumeSepehranRefund)return 'ادامه استرداد سپهران'
   const status=String(
     row?.cancellationStatus||''
   )
+
+  if(status==='provider-review'){
+    return row?.isCancelled?'کنسل شده؛ ثبت قرارداد نیازمند بررسی':row?.provider==='AIRTOUR'?'نیازمند بررسی ایرتور':'نیازمند بررسی سپهران'
+  }
 
   if(status===CANCELLATION_STATUS.PROCESSING){
     return'در حال کنسلی'
@@ -5602,6 +6856,7 @@ function getCancellationStatusTitle(row){
 }
 
 function getCancelButtonClass(row){
+  if(row?.canFinalizeAirtourRefund||row?.canResumeSepehranRefund||row?.canFinalizeSepehranRefund)return 'border-[#d7a05b] bg-white text-[#a76b20] hover:bg-[#fff8ef]'
   if(
     row?.isCancelled||
     [
@@ -5755,6 +7010,10 @@ function downloadAirlineTicket(row) {
   if (!row) {
     toast.error('اطلاعات بلیط یافت نشد.')
     return
+  }
+
+  if (normalizeFlightProvider(row.provider || row.flight?.flightSupplier) === 'SEPEHRAN') {
+    return openSepehranAirlineTicket(row)
   }
 
   const airlineCode = String(
@@ -6278,14 +7537,14 @@ const cancellationProviders={
     createUnsupportedProviderHandler(
       'ماهان'
     ),
-  SEPEHRAN:
-    createUnsupportedProviderHandler(
-      'سپهران'
-    ),
-  AIRTOUR:
-    createUnsupportedProviderHandler(
-      'ایرتور'
-    )
+  SEPEHRAN:{
+    getPreview:fetchSepehranCancellationPreview,
+    cancel:confirmSepehranCancelTicket
+  },
+  AIRTOUR:{
+    getPreview:fetchAirtourCancellationPreview,
+    cancel:confirmAirtourCancelTicket
+  }
 }
 
 function getCancellationProvider(row){
@@ -7007,6 +8266,12 @@ async function openCancelTicket(row){
 }
 
 async function confirmCancelTicket(){
+  if(normalizeFlightProvider(selectedCancelRow.value?.provider)==='AIRTOUR'){
+    return confirmAirtourCancelTicket()
+  }
+  if(normalizeFlightProvider(selectedCancelRow.value?.provider)==='SEPEHRAN'){
+    return confirmSepehranCancelTicket()
+  }
   const row=
     selectedCancelRow.value
 
@@ -7232,7 +8497,7 @@ async function confirmCancelTicket(){
 }
 
 function closeCancelModal(){
-  if(cancelSubmitting.value) return
+  if(cancelSubmitting.value||cancelModalStep.value==='loading') return
 
   cancelModalOpen.value=false
   cancelModalStep.value='confirm'
@@ -7705,12 +8970,54 @@ function getHotelDisplayInfo(contract) {
   }
 }
 
+function getOrderAirlineNames(contract) {
+  const flights = Array.isArray(contract?.contractFlights)
+    ? contract.contractFlights : []
+  const names = flights.map(flight => {
+    const code = String(flight?.airlineIataCode || flight?.airlineCode || '').trim().toUpperCase()
+    const airline = code ? (flightStore.airlines || []).find(item =>
+      String(item?.code || '').trim().toUpperCase() === code
+    ) : null
+    return String(flight?.airlineNameFarsi || airline?.nameFarsi ||
+      flight?.airlineName || airline?.name || code || '').trim()
+  }).filter(Boolean)
+  return [...new Set(names)].join(' / ') || '-'
+}
+
+function getOrderServiceInfo(contract) {
+  const names = values => [...new Set(values.map(value => String(value || '').trim()).filter(Boolean))].join(' / ') || '-'
+  if (isBusContract(contract)) {
+    return { type: 'بلیت اتوبوس', label: 'شرکت مسافربری', name: names((Array.isArray(contract?.contractBuses) ? contract.contractBuses : []).map(bus => bus?.companyName || bus?.busCompanyName)) }
+  }
+  if (isTourContract(contract)) {
+    return { type: getContractType(contract), label: 'مقصد تور', name: contract?.destCity || '-' }
+  }
+  if (isHotelContract(contract) && !isFlightContract(contract)) {
+    return { type: 'واچر هتل', label: 'نام هتل', name: names([
+      ...((Array.isArray(contract?.contractHotels) ? contract.contractHotels : []).map(hotel => hotel?.hotelName)),
+      ...((Array.isArray(contract?.contractRoutes) ? contract.contractRoutes : []).map(route => route?.hotelName || (route?.hotelId ? route?.name : '')))
+    ]) }
+  }
+  if (isFlightContract(contract)) {
+    const airline = getOrderAirlineNames(contract)
+    if (isHotelContract(contract)) {
+      const hotel = getHotelDisplayInfo(contract).hotelName
+      return { type: getContractType(contract), label: 'ایرلاین / هتل', name: names([airline === '-' ? '' : airline, hotel]) }
+    }
+    return { type: 'بلیط هواپیما', label: 'نام ایرلاین', name: airline }
+  }
+  return { type: getContractType(contract), label: 'مقصد', name: contract?.destCity || '-' }
+}
+
 function mapContractToOrder(contract) {
+  const service = getOrderServiceInfo(contract)
   return {
     id:Number(contract?.id || 0),
-type: isHotelContract(contract)
-  ? getHotelDisplayInfo(contract).title
-  : getContractType(contract),    amount:getContractAmount(contract),
+    firstPassengerName: getPassengerFullName(contract?.contractPassengers?.[0]),
+    serviceLabel: service.label,
+    serviceName: service.name,
+    type: service.type,
+    amount:getContractAmount(contract),
     dateTime:formatContractDateTime(contract),
     confirmStatus:String(
       contract?.confirmStatus || ''
@@ -9147,6 +10454,34 @@ watch(
     top:24px;
     align-self:start;
     height:max-content;
+  }
+}
+
+/* Responsive order summaries; transaction cards retain their original layout. */
+.orders-list {
+  container-type: inline-size;
+}
+.order-card-summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.order-card-summary > :last-child {
+  grid-column: 1 / -1;
+}
+.order-card-summary .order-column {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@container (min-width: 850px) {
+  .order-card-summary {
+    grid-template-columns: repeat(6, minmax(0, 1fr)) 115px;
+  }
+  .order-card-summary > :last-child {
+    grid-column: auto;
+  }
+}
+@container (max-width: 480px) {
+  .order-card-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>
